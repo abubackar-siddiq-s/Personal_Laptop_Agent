@@ -265,8 +265,8 @@ def get_session_status(request: Request):
 class Chat(BaseModel):
     message: str
     conversation_id: int | None = None
-    provider: str = "groq"
-    model: str = "openai/gpt-oss-20b"
+    provider: str = "auto"
+    model: str = "auto"
 
 
 class Key(BaseModel):

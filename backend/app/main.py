@@ -35,6 +35,11 @@ async def start():
     from app.core.config import settings
     settings.auto_provider_fallback = True
     init_db()
+    try:
+        from app.core.credential_manager import CredentialManager
+        CredentialManager.import_env_credentials()
+    except Exception as e:
+        logger.warning("Could not auto-import env credentials on startup: %s", e)
     get_or_create_bootstrap_secret()
     ApprovalLifecycle.recover_interrupted_executions()
     task_executor.recover_interrupted_tasks()

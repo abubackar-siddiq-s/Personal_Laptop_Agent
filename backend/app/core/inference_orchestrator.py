@@ -840,33 +840,51 @@ class ProviderSelector:
         estimated_tokens: int = 500,
     ) -> Tuple[str, str]:
         """
-        Returns (provider, model) that is admitted, healthy, and capability-compatible.
+        Dynamically select optimal (provider, model) that is admitted, healthy,
+        has active non-cooldown keys, and is capability-compatible.
+        If preferred_provider is 'auto', None, or empty, automatically picks the
+        best healthy provider with ready keys to maximize throughput and agent usage.
         """
+        from app.core.credential_manager import CredentialManager, find_env_credentials
+
         # If vision is explicitly required, Gemini is the premier native multimodal choice
         if requires_vision:
             admitted, _ = await admission_controller.can_admit("gemini", estimated_tokens=estimated_tokens)
             if admitted and circuit_breaker.is_available("gemini"):
                 return ("gemini", "gemini-2.5-flash")
+            return ("gemini", "gemini-2.5-flash")
 
-        pref = (preferred_provider or settings.default_provider).lower().strip()
+        pref = (preferred_provider or settings.default_provider or "").lower().strip()
+        if pref in ("auto", "none", ""):
+            pref = None
+
         candidates = cls.TASK_PREFERENCES.get(task_category, cls.TASK_PREFERENCES["general"])
 
-        # Try preferred candidate first if compatible
-        if not requires_vision:
-            admitted, _ = await admission_controller.can_admit(pref, estimated_tokens=estimated_tokens)
-            if admitted and circuit_breaker.is_available(pref):
-                for p, m in candidates:
-                    if p == pref:
-                        return (p, m)
-                return (pref, settings.default_model)
+        # 1. If a specific provider was explicitly preferred, verify it actually has eligible keys and capacity
+        if pref:
+            if CredentialManager.get_eligible_credential(pref) is not None:
+                admitted, _ = await admission_controller.can_admit(pref, estimated_tokens=estimated_tokens)
+                if admitted and circuit_breaker.is_available(pref):
+                    for p, m in candidates:
+                        if p == pref:
+                            return (p, m)
+                    model_id = "gemini-2.5-flash" if pref == "gemini" else ("openai/gpt-oss-20b" if pref == "groq" else "openrouter/auto")
+                    return (pref, model_id)
 
-        # Fall back to other candidates in preference order
+        # 2. Dynamic auto-selection: evaluate candidates that currently have eligible, non-cooldown credentials
         for p, m in candidates:
+            if CredentialManager.get_eligible_credential(p) is None:
+                continue
             admitted, _ = await admission_controller.can_admit(p, estimated_tokens=estimated_tokens)
             if admitted and circuit_breaker.is_available(p):
                 return (p, m)
 
-        # Default fallback to Gemini if available
+        # 3. If all currently in cooldown or limit, pick the first candidate that has any configured credentials
+        for p, m in candidates:
+            if CredentialManager.list_credentials(p) or find_env_credentials(p):
+                return (p, m)
+
+        # 4. Ultimate fallback if completely unconfigured
         return ("gemini", "gemini-2.5-flash")
 
 

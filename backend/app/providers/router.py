@@ -48,10 +48,13 @@ class ProviderServerError(RuntimeError):
 def get_key(provider: str) -> str:
     """Get active API key for provider from CredentialManager, falling back to environment settings."""
     try:
-        from app.core.credential_manager import CredentialManager
+        from app.core.credential_manager import CredentialManager, find_env_credentials
         cred = CredentialManager.get_eligible_credential(provider)
         if cred:
             return cred[1]
+        env_creds = find_env_credentials(provider)
+        if env_creds:
+            return env_creds[0]["api_key"]
     except Exception:
         pass
 
@@ -135,7 +138,7 @@ async def chat_turn(
     if p not in ("gemini", "groq", "openrouter"):
         raise ValueError(f"Unsupported provider: '{provider}'")
 
-    from app.core.credential_manager import CredentialManager
+    from app.core.credential_manager import CredentialManager, find_env_credentials
     from app.core.inference_orchestrator import admission_controller, circuit_breaker
 
     est_tokens = estimate_tokens(messages)
@@ -146,7 +149,9 @@ async def chat_turn(
     await admission_controller.acquire_reservation(p, estimated_tokens=est_tokens)
 
     tried_credential_ids: list[str] = []
-    max_key_attempts = 4
+    prov_creds = CredentialManager.list_credentials(p)
+    env_creds = find_env_credentials(p)
+    max_key_attempts = max(len(prov_creds) + len(env_creds) + 5, 10)
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -217,9 +222,9 @@ async def chat_turn(
                     )
                     tried_credential_ids.append(cred_id)
 
-                    # Check if independent backup key exists that is not in cooldown
+                    # Check if backup key exists that is not in cooldown
                     next_cand = CredentialManager.get_eligible_credential(p, exclude_ids=tried_credential_ids)
-                    if next_cand and not is_shared:
+                    if next_cand:
                         logger.info("Rotating to backup key '%s' for %s...", next_cand[0], p)
                         audit("credential.rate_limit_rotation", f"{p} rotated from {cred_id} to {next_cand[0]}")
                         continue
@@ -233,9 +238,21 @@ async def chat_turn(
                     tried_credential_ids.append(cred_id)
                     next_cand = CredentialManager.get_eligible_credential(p, exclude_ids=tried_credential_ids)
                     if next_cand:
+                        logger.info("Rotating to backup key '%s' for %s after server error %d...", next_cand[0], p, e.status_code)
                         continue
                     await admission_controller.release_reservation(p, estimated_tokens=est_tokens, success=False, error_code=str(e.status_code))
                     raise RuntimeError(str(e))
+
+                except (httpx.TimeoutException, httpx.NetworkError) as e:
+                    logger.warning("Provider %s key '%s' network/timeout error: %s", p, cred_id, e)
+                    CredentialManager.record_failure(cred_id, error_code="timeout", model=model, error_message=str(e))
+                    tried_credential_ids.append(cred_id)
+                    next_cand = CredentialManager.get_eligible_credential(p, exclude_ids=tried_credential_ids)
+                    if next_cand:
+                        logger.info("Rotating to backup key '%s' for %s after network error...", next_cand[0], p)
+                        continue
+                    await admission_controller.release_reservation(p, estimated_tokens=est_tokens, success=False)
+                    raise RuntimeError(f"{provider.capitalize()} network error: {e}")
 
                 except Exception:
                     await admission_controller.release_reservation(p, estimated_tokens=est_tokens, success=False)

@@ -10,11 +10,29 @@ class Settings(BaseSettings):
     app_name:str="LAPTOP AI"
     host:str="127.0.0.1"
     database_path:str="data/laptop_ai.db"
-    default_provider:str="groq"
-    default_model:str="openai/gpt-oss-20b"
+    default_provider:str="auto"
+    default_model:str="auto"
     gemini_api_key:str=""
     groq_api_key:str=""
     openrouter_api_key:str=""
+
+    # Multi-Key Slots (Gemini)
+    gemini_primary:str=""
+    gemini_backup:str=""
+    gemini_extra:str=""
+    gemini_extra_2:str=""
+
+    # Multi-Key Slots (Groq)
+    groq_primary:str=""
+    groq_backup:str=""
+    groq_extra:str=""
+    groq_extra_2:str=""
+
+    # Multi-Key Slots (OpenRouter)
+    openrouter_primary:str=""
+    openrouter_backup:str=""
+    openrouter_extra:str=""
+    openrouter_extra_2:str=""
     # Rate Limit & Intelligent Provider Fallback (Mandatory: Always True)
     auto_provider_fallback:bool=True
     fallback_provider:str="gemini"

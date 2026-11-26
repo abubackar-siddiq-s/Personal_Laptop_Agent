@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
 import time
 import uuid
@@ -21,7 +22,7 @@ from typing import Optional, List, Dict, Any, Tuple
 import httpx
 
 from app.core.db import conn
-from app.core.config import settings
+from app.core.config import settings, BASE
 from app.core.security import audit, sanitize_sensitive_strings
 
 logger = logging.getLogger("laptop_ai.credential_manager")
@@ -193,6 +194,140 @@ def mask_api_key(api_key: str) -> str:
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# -------------------------------------------------------------
+# MULTI-KEY ENVIRONMENT VARIABLE PARSER & DETECTOR
+# -------------------------------------------------------------
+def parse_env_key(key_name: str, value: str) -> dict | None:
+    """
+    Parse an environment variable key and value into a structured provider credential candidate.
+    Supports multi-key slot naming conventions and user typo tolerance:
+    - Gemini: gemini_primary, gemin_primary, gemini_backup, gemini_dackup, gemini_extra, gemini_extra_2, GEMINI_API_KEY
+    - Groq: groq_primary, groq_backup, groq_extra, groq_extra_2, GROQ_API_KEY
+    - OpenRouter: openrouter_primary, openrouter_backup, openrouter_extra, OPENROUTER_API_KEY
+    """
+    k = key_name.lower().strip()
+    val = value.strip("'\" \t\r\n")
+    if not val or len(val) < 8:
+        return None
+
+    # Exclude non-key configuration variables
+    if any(k.endswith(suffix) for suffix in ("_quota_scope", "_model", "_provider", "_url", "_path", "_host", "_port")):
+        return None
+
+    provider = None
+    if k.startswith(("gemin", "google")):
+        provider = "gemini"
+    elif k.startswith("groq"):
+        provider = "groq"
+    elif k.startswith(("openrouter", "open_router")):
+        provider = "openrouter"
+    else:
+        return None
+
+    num_match = re.search(r"\d+", k)
+    num = int(num_match.group(0)) if num_match else None
+
+    # Priority ranking: lower number = higher priority
+    # Primary: 1
+    # Standard (.env base API key): 2
+    # Backup: 10 + num (e.g. backup = 10, backup_2 = 12)
+    # Extra / Spare: 20 + num (e.g. extra = 21, extra_2 = 22)
+    if "primary" in k:
+        role = "Primary"
+        priority = 1
+        is_primary = True
+    elif "backup" in k or "dackup" in k or "secondary" in k:
+        role = f"Backup {num}" if num else "Backup"
+        priority = 10 + (num if num else 0)
+        is_primary = False
+    elif "extra" in k or "spare" in k or "tertiary" in k:
+        role = f"Extra {num}" if num else "Extra"
+        priority = 20 + (num if num else 1)
+        is_primary = False
+    elif num is not None:
+        if num == 1:
+            role = "Primary"
+            priority = 1
+            is_primary = True
+        else:
+            role = f"Slot {num}"
+            priority = 10 + num
+            is_primary = False
+    elif k.endswith("_api_key") or k.endswith("_key") or k == provider:
+        role = "Standard"
+        priority = 2
+        is_primary = False
+    else:
+        role = "Extra"
+        priority = 30
+        is_primary = False
+
+    display_name = f"{provider.capitalize()} {role} (Env: {key_name})"
+    return {
+        "provider": provider,
+        "raw_key_name": key_name,
+        "display_name": display_name,
+        "priority": priority,
+        "is_primary": is_primary,
+        "api_key": val,
+        "fingerprint": compute_fingerprint(val),
+    }
+
+
+def find_env_credentials(provider: str | None = None) -> list[dict]:
+    """
+    Scan .env file, os.environ, and settings attributes for all multi-key credential slots.
+    Deduplicates identical keys (by provider & fingerprint) while retaining highest priority.
+    Returns sorted by is_primary DESC, priority ASC.
+    """
+    raw_env_items: dict[str, str] = {}
+
+    # 1. Read from backend/.env directly via python-dotenv if available
+    try:
+        import dotenv
+        env_file_path = BASE / ".env"
+        if env_file_path.exists():
+            dotenv_dict = dotenv.dotenv_values(env_file_path)
+            for k, v in dotenv_dict.items():
+                if k and v:
+                    raw_env_items[k.strip().lower()] = str(v)
+    except Exception as e:
+        logger.debug("Failed reading .env file via dotenv: %s", e)
+
+    # 2. Read from system / process environment
+    for k, v in os.environ.items():
+        if k and v:
+            raw_env_items[k.strip().lower()] = str(v)
+
+    # 3. Read from Settings fields (runtime settings / patches take highest precedence)
+    settings_dict = settings.model_dump() if hasattr(settings, "model_dump") else settings.__dict__
+    for k, v in settings_dict.items():
+        k_lower = k.strip().lower()
+        if isinstance(v, str):
+            clean_v = v.strip("'\" \t\r\n")
+            if clean_v:
+                raw_env_items[k_lower] = clean_v
+
+    # Parse and filter
+    candidates: list[dict] = []
+    target_prov = provider.lower().strip() if provider else None
+    for k, v in raw_env_items.items():
+        parsed = parse_env_key(k, v)
+        if parsed:
+            if target_prov is None or parsed["provider"] == target_prov:
+                candidates.append(parsed)
+
+    # Deduplicate by (provider, fingerprint), keeping the highest priority (lowest priority number)
+    best_by_fp: dict[tuple[str, str], dict] = {}
+    for c in candidates:
+        key = (c["provider"], c["fingerprint"])
+        if key not in best_by_fp or c["priority"] < best_by_fp[key]["priority"]:
+            best_by_fp[key] = c
+
+    sorted_creds = sorted(best_by_fp.values(), key=lambda x: (not x["is_primary"], x["priority"]))
+    return sorted_creds
 
 
 # -------------------------------------------------------------
@@ -591,98 +726,105 @@ class CredentialManager:
                     )
                     continue
 
-            # 4. Environment variable fallback evaluation
-            if "env_fallback" not in exclude:
-                env_key = {
-                    "gemini": settings.gemini_api_key,
-                    "groq": settings.groq_api_key,
-                    "openrouter": settings.openrouter_api_key,
-                }.get(p, "")
-                clean_env = env_key.strip("'\" \t\r\n")
+            # 4. Environment variable multi-slot evaluation
+            env_candidates = find_env_credentials(p)
+            for idx, env_item in enumerate(env_candidates):
+                clean_env = env_item["api_key"]
+                env_fp = env_item["fingerprint"]
+                raw_slot = env_item["raw_key_name"]
+                env_slot_id = f"env_{raw_slot}"
 
-                if clean_env:
-                    env_fp = compute_fingerprint(clean_env)
+                # The first candidate maps to "env_fallback" for backward compatibility with existing test expectations
+                is_first_candidate = (idx == 0)
+                if is_first_candidate and "env_fallback" in exclude:
+                    continue
 
-                    # Check if the .env key is registered in the database vault
-                    matching_db_cred = next((r for r in all_rows if r["key_fingerprint"] == env_fp), None)
+                assigned_cred_id = "env_fallback" if is_first_candidate else env_slot_id
 
-                    if matching_db_cred:
-                        # Case E: Preserves intentional user configuration.
-                        # If the credential was disabled or marked invalid in DB, NEVER use it as env_fallback.
-                        if not matching_db_cred["enabled"]:
-                            logger.info("Env fallback key for %s matches disabled credential '%s'; suppressing.", p, matching_db_cred["id"])
-                            return None
-                        if matching_db_cred["status"] == "invalid":
-                            logger.info("Env fallback key for %s matches invalid credential '%s'; suppressing.", p, matching_db_cred["id"])
-                            return None
+                # Candidate exclusion check
+                if assigned_cred_id in exclude or env_slot_id in exclude or raw_slot in exclude or env_fp in exclude:
+                    continue
 
-                        # Case C: Check if it is in key-level cooldown or shared quota scope cooldown
-                        cd = matching_db_cred["cooldown_until"]
-                        if cd and cd > now_iso:
-                            return None
-                        q_scope = matching_db_cred["quota_scope"]
-                        if q_scope and q_scope in cooldown_scopes:
-                            return None
+                # Check if the .env key is registered in the database vault
+                matching_db_cred = next((r for r in all_rows if r["key_fingerprint"] == env_fp), None)
 
-                        # If matching_db_cred was excluded (already attempted in this turn)
-                        if matching_db_cred["id"] in exclude:
-                            return None
+                if matching_db_cred:
+                    # Case E: Preserves intentional user configuration.
+                    # If the credential was disabled or marked invalid in DB, NEVER use it as env_fallback.
+                    if not matching_db_cred["enabled"]:
+                        logger.info("Env key %s matches disabled credential '%s'; suppressing.", raw_slot, matching_db_cred["id"])
+                        continue
+                    if matching_db_cred["status"] == "invalid":
+                        logger.info("Env key %s matches invalid credential '%s'; suppressing.", raw_slot, matching_db_cred["id"])
+                        continue
 
-                        # If it is enabled, valid, not in cooldown, and not excluded, it can be returned
-                        try:
-                            decrypted = decrypt_secret(matching_db_cred["encrypted_key"])
-                            return (matching_db_cred["id"], decrypted)
-                        except Exception:
-                            return None
+                    # Case C: Check if it is in key-level cooldown or shared quota scope cooldown
+                    cd = matching_db_cred["cooldown_until"]
+                    if cd and cd > now_iso:
+                        continue
+                    q_scope = matching_db_cred["quota_scope"]
+                    if q_scope and q_scope in cooldown_scopes:
+                        continue
 
-                    # If .env key is NOT registered in database:
-                    if total_configured == 0:
-                        # Case A: No database credentials configured at all -> safe to use .env
-                        return ("env_fallback", clean_env)
+                    # If matching_db_cred was excluded (already attempted in this turn)
+                    if matching_db_cred["id"] in exclude:
+                        continue
 
-                    # Case D & Case C: Database credentials ARE configured, but .env key is not in DB.
-                    # Do NOT assume different key means independent quota!
-                    # Check if an explicit independent quota scope was configured in environment:
-                    env_scope_var = f"{p.upper()}_QUOTA_SCOPE"
-                    env_scope = os.environ.get(env_scope_var, "").strip()
+                    # If it is enabled, valid, not in cooldown, and not excluded, it can be returned
+                    try:
+                        decrypted = decrypt_secret(matching_db_cred["encrypted_key"])
+                        return (matching_db_cred["id"], decrypted)
+                    except Exception:
+                        continue
 
-                    # Check if all database credentials are intentionally disabled (Case E)
-                    all_disabled = total_configured > 0 and all(not r["enabled"] for r in all_rows)
-                    if all_disabled:
-                        logger.info("All database credentials for %s are disabled; suppressing env fallback.", p)
-                        return None
+                # If .env key is NOT registered in database:
+                if total_configured == 0:
+                    # Case A: No database credentials configured at all -> safe to use .env
+                    return (assigned_cred_id, clean_env)
 
-                    # Check if all database credentials are invalid (Case E)
-                    all_invalid = total_configured > 0 and all(r["status"] == "invalid" for r in all_rows)
-                    if all_invalid:
-                        logger.info("All database credentials for %s are invalid; suppressing env fallback.", p)
-                        return None
+                # Case D & Case C: Database credentials ARE configured, but .env key is not in DB.
+                # Do NOT assume different key means independent quota!
+                # Check if an explicit independent quota scope was configured in environment:
+                env_scope_var = f"{p.upper()}_QUOTA_SCOPE"
+                env_scope = os.environ.get(env_scope_var, "").strip()
 
-                    # Check if any enabled database credentials are in cooldown or shared scope in cooldown (Case C)
-                    all_enabled_in_cooldown = all(
-                        (r["cooldown_until"] and r["cooldown_until"] > now_iso) or
-                        (r["quota_scope"] and r["quota_scope"] in cooldown_scopes)
-                        for r in all_rows if r["enabled"] and r["status"] != "invalid"
-                    ) if any(r["enabled"] and r["status"] != "invalid" for r in all_rows) else False
+                # Check if all database credentials are intentionally disabled (Case E)
+                all_disabled = total_configured > 0 and all(not r["enabled"] for r in all_rows)
+                if all_disabled:
+                    logger.info("All database credentials for %s are disabled; suppressing env fallback.", p)
+                    continue
 
-                    # If all DB credentials share an exhausted scope or are in cooldown:
-                    if len(cooldown_scopes) > 0 or all_enabled_in_cooldown:
-                        if not env_scope or env_scope in cooldown_scopes:
-                            logger.info(
-                                "All database credentials for %s are exhausted/cooldown and env key has no independent verified scope; suppressing env fallback.",
-                                p
-                            )
-                            return None
-                        else:
-                            # Explicitly established independent scope that is NOT in cooldown_scopes (Case D)
-                            return ("env_fallback", clean_env)
+                # Check if all database credentials are invalid (Case E)
+                all_invalid = total_configured > 0 and all(r["status"] == "invalid" for r in all_rows)
+                if all_invalid:
+                    logger.info("All database credentials for %s are invalid; suppressing env fallback.", p)
+                    continue
 
-                    # If no cooldowns exist on DB keys, but all DB keys were excluded or none eligible:
-                    if not env_scope and total_configured > 0:
-                        # Database is the primary vault; unmanaged .env key without explicit scope is suppressed
-                        return None
+                # Check if any enabled database credentials are in cooldown or shared scope in cooldown (Case C)
+                all_enabled_in_cooldown = all(
+                    (r["cooldown_until"] and r["cooldown_until"] > now_iso) or
+                    (r["quota_scope"] and r["quota_scope"] in cooldown_scopes)
+                    for r in all_rows if r["enabled"] and r["status"] != "invalid"
+                ) if any(r["enabled"] and r["status"] != "invalid" for r in all_rows) else False
 
-                    return ("env_fallback", clean_env)
+                # If all DB credentials share an exhausted scope or are in cooldown:
+                if len(cooldown_scopes) > 0 or all_enabled_in_cooldown:
+                    if not env_scope or env_scope in cooldown_scopes:
+                        logger.info(
+                            "All database credentials for %s are exhausted/cooldown and env key %s has no independent verified scope; suppressing.",
+                            p, raw_slot
+                        )
+                        continue
+                    else:
+                        # Explicitly established independent scope that is NOT in cooldown_scopes (Case D)
+                        return (assigned_cred_id, clean_env)
+
+                # If no cooldowns exist on DB keys, but all DB keys were excluded or none eligible:
+                if not env_scope and total_configured > 0:
+                    # Database is the primary vault; unmanaged .env key without explicit scope is suppressed
+                    continue
+
+                return (assigned_cred_id, clean_env)
 
         return None
 
@@ -692,7 +834,7 @@ class CredentialManager:
     @classmethod
     def record_success(cls, credential_id: str, model: str = "", latency_ms: float = 0.0):
         """Record successful inference response."""
-        if credential_id == "env_fallback":
+        if not credential_id or credential_id == "env_fallback" or credential_id.startswith("env_"):
             return
 
         now = utc_now_iso()
@@ -822,7 +964,7 @@ class CredentialManager:
         - HTTP 429: set cooldown; propagate to quota scope if shared
         - HTTP 5xx / timeout: bounded retry, cooldown after consecutive failures
         """
-        if credential_id == "env_fallback":
+        if not credential_id or credential_id == "env_fallback" or credential_id.startswith("env_"):
             return
 
         if cooldown_seconds is not None:
@@ -1046,23 +1188,23 @@ class CredentialManager:
     @classmethod
     def import_env_credentials(cls) -> dict:
         """
-        Detect environment variable credentials in settings (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY)
-        and migrate them into the encrypted database store if not already present.
+        Detect all environment variable credentials across multi-key slots
+        (Primary, Backup, Extra, etc. for Gemini, Groq, OpenRouter)
+        and migrate them into the DPAPI-encrypted database store if not already present.
         """
-        env_map = {
-            "gemini": settings.gemini_api_key,
-            "groq": settings.groq_api_key,
-            "openrouter": settings.openrouter_api_key,
-        }
+        all_env = find_env_credentials()
         imported = []
         skipped = []
 
-        for prov, raw_key in env_map.items():
-            clean = raw_key.strip("'\" \t\r\n")
-            if not clean:
-                continue
+        # Sort so non-primary keys are added first, and is_primary=True key is added last
+        # ensuring the primary key retains is_primary=True in DB
+        import_order = sorted(all_env, key=lambda x: (x["is_primary"], x["priority"]))
 
-            fp = compute_fingerprint(clean)
+        for item in import_order:
+            prov = item["provider"]
+            clean = item["api_key"]
+            fp = item["fingerprint"]
+
             with conn() as c:
                 exists = c.execute(
                     "SELECT id, key_name FROM provider_credentials WHERE provider=? AND key_fingerprint=?",
@@ -1070,20 +1212,24 @@ class CredentialManager:
                 ).fetchone()
 
             if exists:
-                skipped.append({"provider": prov, "reason": "already_exists", "id": exists["id"]})
+                skipped.append({"provider": prov, "reason": "already_exists", "id": exists["id"], "name": exists["key_name"]})
                 continue
 
             try:
                 rec = cls.add_credential(
                     provider=prov,
-                    key_name=f"Imported {prov.capitalize()} Key (Env)",
+                    key_name=item["display_name"],
                     api_key=clean,
-                    priority=1,
-                    is_primary=True,
+                    priority=item["priority"],
+                    is_primary=item["is_primary"],
                 )
                 imported.append(rec)
+                logger.info(
+                    "Imported env credential '%s' for %s (id=%s, prio=%d, primary=%s)",
+                    item["display_name"], prov, rec["id"], item["priority"], item["is_primary"]
+                )
             except Exception as e:
-                logger.warning("Could not import env credential for %s: %s", prov, e)
+                logger.warning("Could not import env credential %s for %s: %s", item["raw_key_name"], prov, e)
 
         return {"imported": imported, "skipped": skipped, "count": len(imported)}
 
@@ -1125,11 +1271,8 @@ class CredentialManager:
                 primary_key = next((r for r in p_creds if r["is_primary"]), None)
 
                 # Check if environment fallback is available
-                env_key = {
-                    "gemini": settings.gemini_api_key,
-                    "groq": settings.groq_api_key,
-                    "openrouter": settings.openrouter_api_key,
-                }.get(p, "").strip("'\" \t\r\n")
+                env_creds_list = find_env_credentials(p)
+                env_key = env_creds_list[0]["api_key"].strip("'\" \t\r\n") if env_creds_list else ""
 
                 # Telemetry stats for last 24h
                 telem_rows = c.execute(

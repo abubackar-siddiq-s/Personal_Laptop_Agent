@@ -49,8 +49,8 @@ export default function App() {
   const [text,Xt] = useState('');
   const [busy,B] = useState(false);
   const [cid,C] = useState<number|null>(null);
-  const [provider,Pr] = useState('groq');
-  const [model,Mo] = useState('openai/gpt-oss-20b');
+  const [provider,Pr] = useState('auto');
+  const [model,Mo] = useState('auto');
   const [key,K] = useState('');
   const [kp,Kp] = useState('gemini');
   const [name,N] = useState('');
@@ -297,7 +297,7 @@ export default function App() {
     let m = promptText.trim();
     M(x => [...x, { role: 'user', content: m }]);
     B(true);
-    setInfStatus(`Sending request to ${provider.toUpperCase()} (${model})...`);
+    setInfStatus(provider === 'auto' ? 'Routing request via Smart Auto Multi-Key balancing...' : `Sending request to ${provider.toUpperCase()} (${model})...`);
     try {
       let d = await req('/chat', {
         method: 'POST',
@@ -1610,7 +1610,7 @@ export default function App() {
     Xt('');
     M(x=>[...x,{role:'user',content:m}]);
     B(true);
-    setInfStatus(`Sending request to ${provider.toUpperCase()} (${model})...`);
+    setInfStatus(provider === 'auto' ? 'Routing request via Smart Auto Multi-Key balancing...' : `Sending request to ${provider.toUpperCase()} (${model})...`);
     try {
       let d = await req('/chat',{method:'POST',body:JSON.stringify({message:m,conversation_id:cid,provider,model})});
       C(d.conversation_id);
@@ -2188,7 +2188,7 @@ export default function App() {
                     <Sparkles size={14} /> WHAT WOULD YOU LIKE TO ACCOMPLISH?
                   </span>
                   <span style={{fontSize:10,color:'#94a3b8'}}>
-                    Provider: <strong style={{color:'#34d399'}}>{provider.toUpperCase()}</strong> · Fallback: <strong style={{color:'#60a5fa'}}>ACTIVE</strong>
+                    Provider: <strong style={{color:'#34d399'}}>{provider === 'auto' ? '⚡ AUTO (ALL KEYS)' : provider.toUpperCase()}</strong> · Fallback: <strong style={{color:'#60a5fa'}}>ACTIVE</strong>
                   </span>
                 </div>
                 <div className="personal-prompt-input-row">
@@ -2527,13 +2527,18 @@ export default function App() {
               <div className="panel">
                 <label>MODEL CONFIGURATION</label>
                 <small>Provider</small>
-                <select value={provider} onChange={e=>{Pr(e.target.value);Mo(e.target.value==='gemini'?'gemini-2.5-flash':e.target.value==='groq'?'openai/gpt-oss-20b':'openrouter/auto')}}>
+                <select value={provider} onChange={e=>{
+                  let val = e.target.value;
+                  Pr(val);
+                  Mo(val==='auto'?'auto':val==='gemini'?'gemini-2.5-flash':val==='groq'?'openai/gpt-oss-20b':'openrouter/auto');
+                }}>
+                  <option value="auto">⚡ Auto (Smart Multi-Key & Provider Balancing)</option>
                   <option value="gemini">Google Gemini</option>
                   <option value="groq">Groq</option>
                   <option value="openrouter">OpenRouter</option>
                 </select>
                 <small>Model ID</small>
-                <input value={model} onChange={e=>Mo(e.target.value)}/>
+                <input value={model} onChange={e=>Mo(e.target.value)} disabled={provider==='auto'} placeholder={provider==='auto'?'Auto-Selected per Provider':'Model ID'}/>
                 <p className="hint">API keys remain on your local backend.</p>
               </div>
               <div className="panel">

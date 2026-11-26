@@ -20,6 +20,7 @@ from app.providers.router import (
     ToolCall,
     TurnResult,
     RateLimitError,
+    AuthError,
     get_key,
     is_vision_capable,
 )
@@ -166,8 +167,35 @@ class AgentEngine:
         conversation_history = conversation_history or []
         executions: list[ToolExecutionRecord] = list(checkpoint_executions) if checkpoint_executions else []
 
-        active_provider = provider
-        active_model = model
+        # Dynamic Provider Resolution:
+        # If provider is "auto" (or unconfigured/empty), or if the requested provider
+        # has no configured credentials anywhere, dynamically select the optimal ready provider
+        from app.core.inference_orchestrator import ProviderSelector
+        from app.core.credential_manager import CredentialManager, find_env_credentials
+
+        req_prov = (provider or "").lower().strip()
+        req_model = (model or "").lower().strip()
+
+        has_any_keys = (
+            CredentialManager.get_eligible_credential(req_prov) is not None or
+            bool(CredentialManager.list_credentials(req_prov)) or
+            bool(find_env_credentials(req_prov))
+        ) if req_prov not in ("auto", "none", "") else False
+
+        if req_prov in ("auto", "none", "") or not has_any_keys:
+            sel_prov, sel_mod = await ProviderSelector.select_provider_for_task(
+                preferred_provider=None if req_prov in ("auto", "none", "") else req_prov,
+                estimated_tokens=500,
+            )
+            active_provider = sel_prov
+            active_model = req_model if req_model not in ("auto", "none", "") else sel_mod
+        else:
+            active_provider = req_prov
+            active_model = req_model if req_model not in ("auto", "none", "") else (
+                "gemini-2.5-flash" if active_provider == "gemini" else (
+                    "openai/gpt-oss-20b" if active_provider == "groq" else "openrouter/auto"
+                )
+            )
 
         # 1. Preflight context budgeting & history compaction
         budget = PROVIDER_LIMITS.get(active_provider, PROVIDER_LIMITS["groq"])
@@ -205,7 +233,7 @@ class AgentEngine:
             res.model_used = active_model
             return res
 
-        except RateLimitError as e:
+        except (RateLimitError, RuntimeError, AuthError) as e:
             # Mandatory Auto Provider Fallback (Always enabled)
             if settings.auto_provider_fallback:
                 from app.core.inference_orchestrator import (
@@ -233,11 +261,12 @@ class AgentEngine:
                     else:
                         fb_model = "openrouter/auto"
 
+                    reason_str = "rate-limited (429)" if isinstance(e, RateLimitError) else f"error ({e})"
                     logger.warning(
-                        "Auto provider fallback triggered: %s (%s) rate-limited -> switching to %s (%s)",
-                        active_provider, active_model, fb_provider, fb_model
+                        "Auto provider fallback triggered: %s (%s) %s -> switching to %s (%s)",
+                        active_provider, active_model, reason_str, fb_provider, fb_model
                     )
-                    audit("provider.fallback_triggered", f"{active_provider} 429 -> {fb_provider}/{fb_model}")
+                    audit("provider.fallback_triggered", f"{active_provider} {reason_str} -> {fb_provider}/{fb_model}")
 
                     try:
                         if fb_provider == "gemini":
@@ -271,9 +300,10 @@ class AgentEngine:
                             reason=str(e),
                             success=True,
                         )
+                        fallback_reason_text = "reached its rate limit" if isinstance(e, RateLimitError) else "was temporarily unavailable"
                         notice = (
                             f"\n\n*(⚡ Switched to **{fb_provider.capitalize()}** (`{fb_model}`) fallback: "
-                            f"{active_provider.capitalize()} reached its rate limit.)*"
+                            f"{active_provider.capitalize()} {fallback_reason_text}.)*"
                         )
                         res.reply = res.reply.strip() + notice
                         return res
@@ -301,19 +331,29 @@ class AgentEngine:
             )
             state_report = ""
             if executions:
-                state_report = "\n\n**Actions Completed Before Rate Limit:**\n" + "\n".join(
+                header = "**Actions Completed Before Rate Limit:**" if isinstance(e, RateLimitError) else "**Actions Completed Before Interruption:**"
+                state_report = f"\n\n{header}\n" + "\n".join(
                     f"- `{e.tool_name}`: {'Executed successfully' if e.success else (e.error or 'Failed')}"
                     for e in executions
                 )
 
-            reply = (
-                f"⚠️ **{active_provider.capitalize()} Rate Limit Reached (HTTP 429)**\n\n"
-                f"The 8,000 tokens-per-minute quota for `{active_model}` was temporarily reached. "
-                f"Please wait ~{int(e.wait_seconds + 1)}s before continuing.\n\n"
-                f"All backup providers were evaluated, and the request has been safely queued (#{q_id}) to resume automatically. "
-                f"Auto Provider Fallback was engaged and evaluated all eligible providers. "
-                f"Conversation context and completed actions remain fully preserved.{state_report}"
-            )
+            wait_sec = getattr(e, "wait_seconds", 30.0)
+            if isinstance(e, RateLimitError):
+                reply = (
+                    f"⚠️ **{active_provider.capitalize()} Rate Limit Reached (HTTP 429)**\n\n"
+                    f"The 8,000 tokens-per-minute quota for `{active_model}` was temporarily reached. "
+                    f"Please wait ~{int(wait_sec + 1)}s before continuing.\n\n"
+                    f"All backup providers were evaluated, and the request has been safely queued (#{q_id}) to resume automatically. "
+                    f"Auto Provider Fallback was engaged and evaluated all eligible providers. "
+                    f"Conversation context and completed actions remain fully preserved.{state_report}"
+                )
+            else:
+                reply = (
+                    f"⚠️ **{active_provider.capitalize()} Temporarily Unavailable**\n\n"
+                    f"Inference error: {str(e)[:200]}. "
+                    f"All backup keys and providers were evaluated, and the request has been safely queued (#{q_id}) to resume automatically. "
+                    f"Conversation context and completed actions remain fully preserved.{state_report}"
+                )
             return AgentResult(
                 reply=reply,
                 tool_executions=executions,
