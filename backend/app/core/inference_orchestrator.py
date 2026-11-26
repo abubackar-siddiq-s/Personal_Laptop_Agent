@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import random
+import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -660,6 +661,8 @@ class InferenceQueueDispatcher:
                 )
 
                 reply_text = getattr(res, "reply", str(res))
+                # Clean internal developer fallback notices before delivering to conversation or storing result
+                reply_text = re.sub(r"\s*\*\(\s*⚡\s*Switched to .*?\)\*\s*$", "", reply_text, flags=re.DOTALL).strip()
 
                 # If rate-limited again during execution, do not treat as final answer (Requirement 9)
                 if reply_text.startswith("⚠️") and "Rate Limit Reached" in reply_text:

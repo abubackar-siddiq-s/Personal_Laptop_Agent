@@ -108,6 +108,10 @@ class TestMultiSlotEnvRotation(unittest.TestCase):
         }
         with patch("dotenv.dotenv_values", return_value={}), \
              patch("app.core.config.settings.gemini_api_key", ""), \
+             patch("app.core.config.settings.gemini_primary", ""), \
+             patch("app.core.config.settings.gemini_backup", ""), \
+             patch("app.core.config.settings.gemini_extra", ""), \
+             patch("app.core.config.settings.gemini_extra_2", ""), \
              patch.dict(os.environ, mock_env, clear=False):
             creds = find_env_credentials("gemini")
             # Should have 3 unique credentials (duplicate AIzaSyUniqueKey111111111111 deduplicated)
@@ -281,6 +285,10 @@ class TestMultiSlotEnvRotation(unittest.TestCase):
 
         with patch("dotenv.dotenv_values", return_value={}), \
              patch("app.core.config.settings.gemini_api_key", ""), \
+             patch("app.core.config.settings.gemini_primary", ""), \
+             patch("app.core.config.settings.gemini_backup", ""), \
+             patch("app.core.config.settings.gemini_extra", ""), \
+             patch("app.core.config.settings.gemini_extra_2", ""), \
              patch.dict(os.environ, mock_env, clear=False), \
              patch("app.providers.router._gemini_turn", side_effect=mock_gemini_turn):
             res = asyncio.run(chat_turn("gemini", "gemini-2.5-flash", [{"role": "user", "content": "hello"}]))

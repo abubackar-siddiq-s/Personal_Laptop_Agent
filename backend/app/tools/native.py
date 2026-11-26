@@ -393,6 +393,10 @@ APPROVED_APPS = {
     "edge": ["msedge.exe"],
     "code": ["code.cmd"],
     "vscode": ["code.cmd"],
+    "chrome": ["chrome.exe"],
+    "google chrome": ["chrome.exe"],
+    "brave": ["brave.exe"],
+    "terminal": ["powershell.exe"],
 }
 
 

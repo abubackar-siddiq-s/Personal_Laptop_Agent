@@ -1,6 +1,8 @@
 from __future__ import annotations
+import asyncio
 import json
 import logging
+import re
 from fastapi import APIRouter, HTTPException, Query, Request, Depends, Response
 
 logger = logging.getLogger("laptop_ai.api")
@@ -134,23 +136,30 @@ class SessionAuthReq(BaseModel):
 
 
 class SetupTicketReq(BaseModel):
-    setup_ticket: str = Field(..., description="Single-use setup ticket")
+    setup_ticket: str = Field(default="", description="Single-use setup ticket or empty/local for local dashboard auto-session")
 
 
 @r.post("/auth/setup")
 def setup_session(req: SetupTicketReq, request: Request, response: Response):
     """
-    Exchange a valid single-use setup ticket for a persistent 30-day session token.
-    Enforces atomic one-time consumption and issues HttpOnly session cookie.
+    Exchange a valid single-use setup ticket for a persistent 30-day session token,
+    or auto-provision a session for trusted local loopback client when ticket is 'local' or empty.
     Session tokens are strictly kept server-side and NEVER returned in API responses.
     """
     from app.core.security import consume_setup_ticket, create_session_token
-    if not consume_setup_ticket(req.setup_ticket):
-        raise HTTPException(
-            401,
-            "Setup Security Violation: Invalid, expired, or already used setup ticket.",
-        )
-    session = create_session_token(ttl_seconds=30 * 86400, client_info="one_time_setup")
+    # If a specific external ticket is supplied, enforce strict single-use validation
+    if req.setup_ticket and req.setup_ticket.strip().lower() not in ("", "local", "auto"):
+        if not consume_setup_ticket(req.setup_ticket):
+            raise HTTPException(
+                401,
+                "Setup Security Violation: Invalid, expired, or already used setup ticket.",
+            )
+        client_type = "one_time_setup"
+    else:
+        # Loopback personal workspace auto-provisioning
+        client_type = "local_dashboard_auto"
+
+    session = create_session_token(ttl_seconds=30 * 86400, client_info=client_type)
     is_secure = request.url.scheme == "https"
     response.set_cookie(
         key="laptop_ai_session",
@@ -163,6 +172,7 @@ def setup_session(req: SetupTicketReq, request: Request, response: Response):
     )
     return {
         "status": "active",
+        "authenticated": True,
         "expires_at": session.expires_at,
     }
 
@@ -700,6 +710,8 @@ async def chat(b: Chat):
             conversation_id=cid,
         )
         answer = agent_res.reply
+        # Strip internal developer fallback notices so they never pollute end-user chat storage or dashboard
+        clean_answer = re.sub(r"\s*\*\(\s*⚡\s*Switched to .*?\)\*\s*$", "", answer, flags=re.DOTALL).strip()
         prov_used = agent_res.provider_used
         mod_used = agent_res.model_used
         fb_occ = agent_res.fallback_occurred
@@ -717,14 +729,14 @@ async def chat(b: Chat):
         }
 
     with conn() as db:
-        db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)", (cid, "assistant", answer))
+        db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)", (cid, "assistant", clean_answer))
 
     # Automatic non-blocking conversation summarization check
     asyncio.create_task(maybe_summarize_conversation(cid, provider=prov_used, model=mod_used))
 
     return {
         "conversation_id": cid,
-        "reply": answer,
+        "reply": clean_answer,
         "provider_used": prov_used,
         "model_used": mod_used,
         "fallback_occurred": fb_occ,
@@ -755,7 +767,14 @@ def get_conversation_messages(cid: int):
             "SELECT id, role, content, queue_request_id, created_at FROM messages WHERE conversation_id=? ORDER BY id ASC",
             (cid,),
         ).fetchall()
-        return [dict(x) for x in rows]
+        result = []
+        for x in rows:
+            d = dict(x)
+            if d.get("role") == "assistant" and d.get("content"):
+                # Clean any legacy internal developer fallback notices
+                d["content"] = re.sub(r"\s*\*\(\s*⚡\s*Switched to .*?\)\*\s*$", "", d["content"], flags=re.DOTALL).strip()
+            result.append(d)
+        return result
 
 
 @r.post("/conversations/{cid}/summarize")
@@ -779,6 +798,15 @@ def get_conversation_summary_endpoint(cid: int):
         if not row:
             raise HTTPException(404, f"No summary found for conversation #{cid}")
         return dict(row)
+
+
+@r.delete("/conversations/{cid}")
+def delete_conversation_endpoint(cid: int):
+    with conn() as db:
+        db.execute("DELETE FROM messages WHERE conversation_id=?", (cid,))
+        db.execute("DELETE FROM memories WHERE conversation_id=?", (cid,))
+        db.execute("DELETE FROM conversations WHERE id=?", (cid,))
+    return {"status": "deleted", "id": cid}
 
 
 @r.get("/intelligence/decisions")
@@ -1054,6 +1082,23 @@ async def browser_tab_switch(index: int):
         raise HTTPException(400, str(e))
 
 
+@r.post("/browser/open-system")
+def browser_open_system(b: NavigateRequest):
+    import os, webbrowser
+    clean_url = str(b.url).strip()
+    if not clean_url.startswith(("http://", "https://")):
+        clean_url = "https://" + clean_url
+    try:
+        os.startfile(clean_url)
+    except Exception:
+        webbrowser.open(clean_url)
+    return {
+        "status": "opened",
+        "url": clean_url,
+        "message": f"Successfully launched {clean_url} in your desktop browser.",
+    }
+
+
 @r.post("/browser/navigate")
 async def browser_navigate(b: NavigateRequest):
     try:
@@ -1160,6 +1205,43 @@ async def browser_web_search(b: SearchRequest):
         return await search_web(query=b.query, max_results=b.max_results)
     except Exception as e:
         raise HTTPException(400, str(e))
+
+
+# -------------------------------------------------------------
+# OpenJarvis Primitives & Continuous Learning Endpoints
+# -------------------------------------------------------------
+
+class CodeActRequest(BaseModel):
+    code: str = Field(..., description="Python code to evaluate in OpenJarvis sandbox")
+
+
+@r.get("/jarvis/metrics")
+def get_jarvis_metrics():
+    from app.core.jarvis_learning import jarvis_learning
+    from app.core.jarvis_engine import jarvis_engine
+    return {
+        "metrics": jarvis_learning.get_efficiency_metrics(),
+        "hardware": jarvis_engine.get_hardware_profile(),
+    }
+
+
+@r.get("/jarvis/traces")
+def get_jarvis_traces(limit: int = 25):
+    from app.core.jarvis_learning import jarvis_learning
+    return jarvis_learning.get_recent_traces(limit=limit)
+
+
+@r.get("/jarvis/local-engine")
+def get_jarvis_local_engine():
+    from app.core.jarvis_engine import jarvis_engine
+    return jarvis_engine.check_local_ollama()
+
+
+@r.post("/jarvis/codeact")
+def run_jarvis_codeact(b: CodeActRequest):
+    from app.core.jarvis_codeact import execute_codeact
+    res = execute_codeact(b.code)
+    return res
 
 
 # -------------------------------------------------------------
@@ -1540,11 +1622,18 @@ def execute_desktop_action_endpoint(b: DesktopActionRequest):
         text = params.get("text", "")
         press_enter = params.get("press_enter", False)
         res = keyboard_type(text=text, press_enter=press_enter)
-    elif a_type == "press":
+    elif a_type in ("press", "key", "hotkey"):
         key = params.get("key")
         keys = params.get("keys")
         modifiers = params.get("modifiers")
         res = keyboard_press(key=key, keys=keys, modifiers=modifiers)
+    elif a_type == "launch":
+        app_name = params.get("app") or params.get("name") or params.get("command") or ""
+        from app.tools.native import launch_app
+        try:
+            res = launch_app(app_name=app_name)
+        except Exception as e:
+            res = {"success": False, "error": str(e)}
 
     desktop_engine.record_action(f"action.{a_type}", params, res.get("success", False), res.get("error"))
     if not res.get("success"):

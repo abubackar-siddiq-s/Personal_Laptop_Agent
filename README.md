@@ -11,34 +11,35 @@ It integrates React 18, TypeScript, and Vite with a high-performance Python Fast
 
 ```mermaid
 flowchart TD
-    UI[React + Vite Frontend (localhost:5173)] <-->|HTTP + Session Token| API[FastAPI Backend (127.0.0.1:8000)]
+    UI[React 18 + Vite Cockpit (127.0.0.1:5173)] <-->|HTTP + Session Token| API[FastAPI Backend (127.0.0.1:8000)]
     
     subgraph CoreEngine [Core Backend Engine]
         API <--> ApprovalGate[Cryptographic Approval Lifecycle]
         API <--> EmerStop[Global Emergency Stop Barrier]
-        API <--> TokenBudget[Preflight Token Budget & Scoper]
-        API <--> Agent[Multi-Turn Agent Execution Engine]
+        API <--> OpenJarvis[OpenJarvis Intelligence Per Watt Router]
+        API <--> AutomationEngine[Automation Center Execution Engine]
+        API <--> Scheduler[APScheduler Persistent Background Engine]
     end
 
-    subgraph Subsystems [Subsystems (Phase 1 - 6)]
-        Agent <--> DesktopEngine[Desktop Control & UI Automation]
-        Agent <--> VisionEngine[Visual Intelligence & WinRT OCR]
-        Agent <--> FileEngine[Document & FTS5 Semantic Search]
-        Agent <--> AssistantEngine[Proactive Personal Assistance]
-        Agent <--> BrowserEngine[Playwright Browser Automation]
-        Agent <--> NativeTools[Native Windows Telemetry & Tools]
-        Agent <--> MCPEngine[Model Context Protocol SDK]
-        Agent <--> TaskPlanner[Intelligent Task Planner & Scheduler]
+    subgraph AutomationSubsystem [Automation Subsystem]
+        AutomationEngine <--> WorkflowManager[Workflow & Trigger Manager]
+        AutomationEngine <--> VisualBuilder[Visual Workflow Builder / React Flow]
+        AutomationEngine <--> GmailService[Gmail OAuth 2.0 Draft Service]
+        AutomationEngine <--> FileOrganize[Downloads Folder Auto-Organizer]
+        AutomationEngine <--> WindowsControl[PyAutoGUI & Window Manager]
+        AutomationEngine <--> DevAssistant[Developer Git & CI Assistant]
     end
 
-    subgraph InferenceProviders [External Cloud Inference]
-        Agent <--> Gemini[Google Gemini 2.5 Flash]
-        Agent <--> Groq[Groq Llama 3.3 / GPT-OSS 20B]
-        Agent <--> OpenRouter[OpenRouter Auto Router]
+    subgraph InferenceProviders [Zero-Downtime Multi-Key Vault]
+        OpenJarvis --> Groq[Groq Llama 3.3 / GPT-OSS 20B (Primary)]
+        Groq -->|429 Rate Limit| Gemini[Google Gemini 2.5 Flash (Fallback)]
+        Gemini -->|Quota Cap| OpenRouter[OpenRouter Auto Gateway (Backup)]
     end
 
     subgraph Storage [Local Persistence (WAL Mode)]
         API <--> DB[(SQLite database: laptop_ai.db)]
+        DB <--> JarvisTraces[(Continuous Learning: jarvis_traces)]
+        DB <--> AutoWorkflows[(automation_workflows / executions)]
     end
 ```
 
@@ -110,73 +111,68 @@ FALLBACK_MODEL=gemini-2.5-flash
 
 ---
 
-## 4. Complete Feature Guide (14 Dashboard Tabs)
+## 4. Complete Cockpit Feature Guide & Automation Center
 
-### 1. Overview
-High-level control cockpit displaying current system status, quick actions, local engine connectivity, and active alerts.
+LAPTOP AI features an ultra-sleek, deep dark (`#000000`) unified cockpit dashboard accessible at `http://127.0.0.1:5173`:
 
-### 2. Assistant (Proactive Personal Assistance — Queue 4)
-- **Daily Briefing**: Synthesizes today's tasks, approaching deadlines (next 72h), overdue items, pending approvals, and actionable next steps strictly grounded in SQLite database state without hallucinating events.
-- **Natural Language Task Quick-Add**: Parses requests like *"Finish quarterly budget by 5pm tomorrow #finance"* with automated priority reasoning (critical, high, medium, low) and conflict warnings if scheduled outside working hours.
-- **Intelligent Reminders**: Schedule one-time, daily, weekly, interval, or deadline reminders with snooze (+15m, +1h), dismiss, and startup recovery (notifies of reminders that passed while the backend was offline).
-- **Continuous Monitors**: User-configurable background watchers for task overdues, scheduler failures, pending approvals (>1h), and file changes.
-- **Profile & Preferences**: Manages working hours, goals, and communication styles. Enforces strict visual distinction between **Confirmed Facts** and **Inferred Preferences**, screening out passwords and API keys.
-- **Notification Center**: Persistent notifications with read/unread tracking and duplicate suppression.
+### 1. Laptop Live & Control
+- **Live Screen Streaming**: 2-second auto-refreshing feed of your physical desktop display.
+- **Direct Interactive Clicks**: Click anywhere on the live preview to execute real mouse clicks on your laptop screen.
+- **Active Window Deck**: Focus open applications, toggle stacked vs. split layouts, and type text or hotkeys (`Win+D`, `Alt+Tab`, `Enter`).
+- **Screen OCR**: WinRT hardware-accelerated text extraction directly from the display.
 
-### 3. Chat
-- Multi-turn conversational interface with auto-scoping of relevant tools.
-- Real-time tool execution logs and streaming telemetry.
-- Seamless provider fallback when rate limits occur.
+### 2. Chat Only (ChatGPT-Level Interface)
+- Clean, minimal single-page interface with a fixed bottom composer.
+- Smooth auto-scrolling message stream with full Markdown and syntax-highlighted code rendering.
+- Quick preset chips (*🎓 CGPA & Profile*, *💻 Switch to Laptop View*, *🚀 Open abubackar.vercel.app*).
+- In-chat human approval cards for consequential actions without leaving the conversation.
+- Developer fallback logs (`⚡ Switched to Gemini`) are hidden from the UI and logged to the server terminal.
 
-### 4. Desktop (Windows Desktop Control — Queue 1)
-- **Active Window Telemetry**: Foreground HWND, title, process name, PID, coordinates, minimized/maximized status.
-- **Window Enumeration**: Filtered listing of all top-level desktop windows.
-- **Desktop Screenshots**: High-resolution desktop captures saved to `Downloads/LAPTOP_AI/screenshots/`.
-- **UI Automation Inspection**: Traverses the Windows UI Automation tree, calculating exact descendant counts (total, visible, interactive).
-- **Keyboard & Mouse Control**: Validated keystrokes, allowlisted shortcuts (`ctrl+c`, `ctrl+v`, `alt+tab`), and coordinate bounds-checking. Dangerous shortcuts (`win+l`, `ctrl+alt+del`) are strictly blocked.
+### 3. Automation Center & Visual Workflow Builder
+A centralized automation cockpit powered by `@xyflow/react` and an asynchronous Python execution engine (`/api/v1/automations`):
+- **Visual Workflow Builder**: Drag-and-drop node graph canvas supporting:
+  - **Trigger Nodes**: Schedule (cron/interval), File event, New email, Manual execution, Webhooks.
+  - **Condition Nodes**: If/Else, string contains, file extension, numeric comparison, AI classification.
+  - **AI Nodes**: Summarize, classify, extract structured data, generate reply, generate code (routed via OpenJarvis multi-key engine).
+  - **Action Nodes**: Create Gmail drafts, move/rename files, launch apps, open URLs, execute CodeAct Python, desktop notifications, Git commits.
+- **Email Assistant (Gmail OAuth 2.0)**:
+  - Triage inbox messages, classify urgency, and generate professional reply drafts with one click.
+  - **Draft-Only Safety**: Defaults to creating drafts in your Gmail account; never sends without explicit human approval.
+- **Windows & File Automation**:
+  - Automatically organize `Downloads` into categorized subfolders (PDFs, Pictures, Archives) with SHA-256 deduplication and atomic rollback.
+  - System telemetry monitors for CPU, RAM, and disk utilization.
+- **Productivity & Developer Tools**:
+  - Coursework deadline extractor from PDFs/syllabi for Kongu Engineering College.
+  - Developer CI assistant: runs unit tests, analyzes stack traces, and drafts conventional Git commits.
+  - Read-only monthly expense categorizer for bank statements.
+- **Pre-Built Templates**:
+  - 1. *Smart Email Assistant*
+  - 2. *Daily AI Morning Briefing*
+  - 3. *Downloads Folder Organizer*
+  - 4. *Assignment Deadline Extractor*
+  - 5. *Developer Git & CI Assistant*
+  - 6. *Monthly Expense & Finance Analyzer*
+- **Execution History & Approvals**: Real-time execution stream with step durations, model telemetry, and approval cards.
 
-### 5. Visual AI (Visual Desktop Intelligence — Queue 2)
-- **Screen Analysis**: Multimodal visual scene understanding powered by Gemini 2.5 Flash.
-- **Hardware-Accelerated OCR**: Native Windows 10 `winrt_native` OCR extraction (1.21s latency, 0 MB neural weight footprint).
-- **Prompt Injection Defense**: Sanitizes extracted OCR text and neutralizes prompt-injection attempts before passing to LLM context.
-- **Visual Compare**: Highlights pixel diffs between two application states.
-- **Visual Element Detection**: Locates buttons, text fields, and menus visually with coordinate bounding boxes.
+### 4. OpenJarvis Engine & Continuous Learning
+- **Intelligence Per Watt Hardware Profiler**: Auto-detects Intel i5-6300U processor, RAM, and local Ollama daemon, routing tasks into Tier 1 (Instant), Tier 2 (System Control), or Tier 3 (CodeAct/Multimodal).
+- **Continuous Learning Memory (`jarvis_traces`)**: Logs every execution, latency, and lesson into SQLite, dynamically injecting few-shot hints into future system prompts.
+- **CodeAct 1-Turn Python Sandbox**: Runs Python snippets (`math`, `re`, `json`, `datetime`, `statistics`) in an isolated sandbox in `< 3 ms`.
 
-### 6. Files (Advanced File Intelligence — Queue 3)
-- **Universal Document Comprehension**: Parses PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, JSON, XML, HTML, RTF.
-- **FTS5 Semantic Content Search**: SQLite FTS5 full-text indexing with BM25 ranking.
-- **Spreadsheet Analytics**: Header detection, statistical profiling, interactive column filtering, and formula extraction.
-- **Duplicate Detection**: Fast SHA-256 content deduplication with wasted disk space calculation.
-- **Smart Organizer & Quarantine**: Preview-driven file cleanup with isolated quarantine and atomic rollback token.
+### 5. Browser Workspace
+- Native Windows desktop launcher: opens any URL directly in Chrome/Edge on your monitor, bypassing bot-detection challenges.
+- Integrated DuckDuckGo search engine with one-click screen launching.
 
-### 7. Tasks
-- Multi-step structured planning engine.
-- Sequential dependency-ordered execution with step checkpoints.
-- Restart recovery: interrupted tasks cleanly enter paused status without blindly re-running side effects.
+### 6. Files & Knowledge
+- Automatic parser for `Downloads/Resume.pdf`.
+- FTS5 local document search across user folders.
 
-### 8. Memory
-- Persistent episodic and semantic memory engine with FTS5 search.
-- Categorization (`user_preference`, `system_rule`, `project_context`).
-- Automatic prompt injection of relevant memories; zero injection for unrelated queries.
+### 7. Profile & Memory Dossier
+- Persistent user dossier preloaded with your background: Abubackar Siddiq S, Kongu Engineering College (CGPA 8.42), AnaMetrix, WallSticks, D2C, Civic Issue Reporting System.
+- Dynamic episodic memory with real-time fact additions and deletion.
 
-### 9. Browser
-- Headless / visible Chromium automation driven by Playwright.
-- Multi-tab management and web search.
-- Strict SSRF protection: blocks private IPs, loopback, file://, and cloud metadata.
-- PDF download validation with `%PDF-` magic header checks.
-
-### 10. Tool Registry
-- Central inventory of all 48 tools.
-- Granular risk classification (`read` vs `approval`).
-- Schema validation and test harness.
-
-### 11. Models
-- Provider connectivity indicators, API key editors, and token budget gauges.
-- Automatic provider fallback toggles.
-
-### 12. Activity Log & Approvals
-- Cryptographic Approval Lifecycle: Single-use approvals with SHA-256 argument binding and TTL expiration.
-- Real-time audit log of all executed and blocked operations.
+### 8. Multi-Key Autonomous Failover Matrix
+- Zero-downtime inference pipeline auto-rotating across Groq (Primary), Google Gemini (Instant Fallback), and OpenRouter (Emergency Backup).
 
 ### 13. Settings
 - User preferences, working hours, and engine toggles.

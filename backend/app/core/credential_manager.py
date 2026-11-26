@@ -256,9 +256,9 @@ def parse_env_key(key_name: str, value: str) -> dict | None:
             priority = 10 + num
             is_primary = False
     elif k.endswith("_api_key") or k.endswith("_key") or k == provider:
-        role = "Standard"
-        priority = 2
-        is_primary = False
+        role = "Standard Primary"
+        priority = 1
+        is_primary = True
     else:
         role = "Extra"
         priority = 30
@@ -326,7 +326,14 @@ def find_env_credentials(provider: str | None = None) -> list[dict]:
         if key not in best_by_fp or c["priority"] < best_by_fp[key]["priority"]:
             best_by_fp[key] = c
 
-    sorted_creds = sorted(best_by_fp.values(), key=lambda x: (not x["is_primary"], x["priority"]))
+    sorted_creds = sorted(
+        best_by_fp.values(),
+        key=lambda x: (
+            not x["is_primary"],
+            x["priority"],
+            0 if x["raw_key_name"].lower().endswith(("_api_key", "_key")) else 1,
+        ),
+    )
     return sorted_creds
 
 

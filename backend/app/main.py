@@ -11,6 +11,9 @@ from app.desktop import register_desktop_tools
 from app.vision import register_vision_tools
 from app.files import register_file_tools
 from app.assistant import register_assistant_tools, assistant_engine
+from app.core.jarvis_learning import jarvis_learning
+from app.core.jarvis_codeact import register_codeact_tools
+from app.automation import init_automation_tables, seed_templates, automation_scheduler, api_v1_router
 from app.api.routes import r
 
 app = FastAPI(title="LAPTOP AI API", version="0.5.0")
@@ -28,6 +31,7 @@ app.add_middleware(
     expose_headers=["*"],
 )
 app.include_router(r, prefix="/api")
+app.include_router(api_v1_router, prefix="/api")
 
 
 @app.on_event("startup")
@@ -50,6 +54,11 @@ async def start():
     register_vision_tools()
     register_file_tools()
     register_assistant_tools()
+    jarvis_learning.init_db()
+    register_codeact_tools()
+    init_automation_tables()
+    seed_templates()
+    automation_scheduler.start()
     assistant_engine.recover_on_startup()
     from app.core.inference_orchestrator import inference_dispatcher
     inference_dispatcher.recover_stale_claims()
@@ -61,6 +70,7 @@ async def start():
 @app.on_event("shutdown")
 async def stop():
     from app.core.inference_orchestrator import inference_dispatcher
+    automation_scheduler.shutdown()
     inference_dispatcher.stop()
     task_scheduler.stop()
     await browser.close()

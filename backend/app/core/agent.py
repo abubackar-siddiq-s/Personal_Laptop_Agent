@@ -48,6 +48,9 @@ DEFAULT_SYSTEM_PROMPT = (
     "- If a tool call is queued for approval, inform the user clearly of the approval ID.\n"
     "- MANDATORY: After executing browser operations, web searches, or file downloads, summarize results clearly in your response. Never return an empty message.\n"
     "- When downloading files/PDFs, report filename, size, and destination (Downloads/LAPTOP_AI).\n"
+    "- When the user gives instructions to control their laptop, perform work on their active window or tab, or gives commands under laptop view (e.g. 'click ...', 'type ...', 'scroll', 'close this window', 'open notepad/chrome', 'what is on this window/tab', 'read this screen'), first inspect the active window (desktop.window.active) or screen (desktop.screen.capture, vision.screen.analyze, vision.screen.extract_text), and execute the requested desktop actions (desktop.mouse.click, desktop.keyboard.type, desktop.keyboard.press, desktop.mouse.scroll, desktop.window.focus, native.app.launch).\n"
+    "- When the user asks to open a website, link, or URL (e.g. 'open ... in my desktop browser', 'open that', 'launch ...'), or when an automated browser page is gated by Cloudflare or anti-bot verification, ALWAYS invoke browser.open_system to launch the URL directly in the user's default desktop browser.\n"
+    "- When answering questions about the user (e.g. name, college, CGPA, skills, projects, background), ALWAYS prioritize facts and context already shared or extracted in the active conversation history, previous turns, or previously analyzed documents (such as resumes) before stating you do not have it.\n"
     "- If visual inspection is requested and the selected model is text-only, inform the user to switch to Google Gemini.\n"
     "- Be concise, direct, and well-structured."
 )
@@ -209,6 +212,15 @@ class AgentEngine:
         memory_context = get_injected_memory_context(user_message, provider=active_provider)
         active_system_prompt = (self.system_prompt + "\n\n" + memory_context).strip() if memory_context else self.system_prompt
 
+        # OpenJarvis Continuous Learning Guidance injection
+        from app.core.jarvis_learning import jarvis_learning
+        learning_hint = jarvis_learning.get_learning_context(user_message)
+        if learning_hint:
+            active_system_prompt = (active_system_prompt + "\n\n" + learning_hint).strip()
+
+        import time
+        start_time = time.perf_counter()
+
         try:
             if active_provider == "gemini":
                 res = await self._run_gemini_loop(
@@ -231,6 +243,18 @@ class AgentEngine:
                 )
             res.provider_used = active_provider
             res.model_used = active_model
+
+            # OpenJarvis: Record successful interaction trace
+            latency_ms = (time.perf_counter() - start_time) * 1000
+            tools_called = [e.tool_name for e in res.tool_executions]
+            jarvis_learning.record_trace(
+                query=user_message,
+                tools_called=tools_called,
+                latency_ms=latency_ms,
+                success=True,
+                model_used=active_model,
+                provider_used=active_provider,
+            )
             return res
 
         except (RateLimitError, RuntimeError, AuthError) as e:
@@ -306,6 +330,19 @@ class AgentEngine:
                             f"{active_provider.capitalize()} {fallback_reason_text}.)*"
                         )
                         res.reply = res.reply.strip() + notice
+
+                        # OpenJarvis: Record fallback recovery trace
+                        latency_ms = (time.perf_counter() - start_time) * 1000
+                        tools_called = [e.tool_name for e in res.tool_executions]
+                        jarvis_learning.record_trace(
+                            query=user_message,
+                            tools_called=tools_called,
+                            latency_ms=latency_ms,
+                            success=True,
+                            model_used=fb_model,
+                            provider_used=fb_provider,
+                            lesson_learned=f"Recovered via {fb_provider} fallback after {active_provider} limit.",
+                        )
                         return res
 
                     except Exception as fb_err:

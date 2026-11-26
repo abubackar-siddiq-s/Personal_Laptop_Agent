@@ -22,6 +22,38 @@ def register_browser_tools():
         handler=lambda url=None, **kwargs: browser.open_tab(url=url),
     ))
 
+    # 1b. browser.open_system
+    def _open_system_browser(url: str):
+        import webbrowser
+        import os
+        clean_url = str(url).strip()
+        if not clean_url.startswith(("http://", "https://")):
+            clean_url = "https://" + clean_url
+        try:
+            os.startfile(clean_url)
+        except Exception:
+            webbrowser.open(clean_url)
+        return {
+            "status": "opened",
+            "url": clean_url,
+            "message": f"Successfully launched {clean_url} in your default Windows desktop browser.",
+        }
+
+    registry.add(Spec(
+        name="browser.open_system",
+        description="Launch an HTTP/HTTPS URL directly in the user's default Windows desktop browser (Chrome, Edge, etc.). Use this when the user asks to open or view a site on their laptop screen, or when automated background scraping is gated by Cloudflare or anti-bot verification.",
+        source="browser",
+        risk="read",
+        schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "The URL to open in the user's desktop browser."}
+            },
+            "required": ["url"],
+        },
+        handler=lambda url, **kwargs: _open_system_browser(url=url),
+    ))
+
     # 2. browser.navigate
     registry.add(Spec(
         name="browser.navigate",
