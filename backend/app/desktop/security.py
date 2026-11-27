@@ -80,6 +80,7 @@ ALLOWED_STANDALONE_KEYS: Set[str] = {
     # Navigation & control
     "enter", "return", "tab", "space", "backspace", "delete", "escape", "esc",
     "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "insert",
+    "win", "super", "windows",
     # Function keys
     *(f"f{i}" for i in range(1, 13)),
     # Punctuation / symbols

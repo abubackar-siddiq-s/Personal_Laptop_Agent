@@ -1,4 +1,5 @@
 from __future__ import annotations
+from typing import Optional, Any, Callable, Dict, List, Set, Tuple, Union
 import asyncio
 import json
 import logging
@@ -1796,10 +1797,12 @@ async def vision_analyze_endpoint(req: VisionAnalyzeReq):
 
 
 @r.post("/vision/ocr", dependencies=[Depends(verify_local_origin)])
-def vision_ocr_endpoint(req: VisionOcrReq):
+def vision_ocr_endpoint(req: Optional[VisionOcrReq] = None):
     from app.vision import vision_engine
+    target = req.target if req else "desktop"
+    hwnd = req.hwnd if req else None
     try:
-        res = vision_engine.extract_text(target=req.target, hwnd=req.hwnd)
+        res = vision_engine.extract_text(target=target, hwnd=hwnd)
         return res.model_dump()
     except Exception as e:
         logger.error("Vision OCR endpoint failed: %s", e)

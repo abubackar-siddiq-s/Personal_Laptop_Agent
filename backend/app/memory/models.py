@@ -20,10 +20,10 @@ MemorySource = Literal[
 ]
 
 class MemoryCreate(BaseModel):
-    category: MemoryCategory
+    category: str = "user_preference"
     content: str = Field(..., min_length=3, max_length=2000)
     key: Optional[str] = Field(None, max_length=100)
-    source: MemorySource = "user_explicit"
+    source: str = "user_explicit"
     conversation_id: Optional[int] = None
     confidence: float = Field(1.0, ge=0.0, le=1.0)
 

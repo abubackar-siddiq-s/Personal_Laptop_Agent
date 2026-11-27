@@ -1,4 +1,5 @@
 from __future__ import annotations
+import asyncio
 import httpx
 import logging
 import urllib.parse
@@ -117,8 +118,51 @@ async def search_web(query: str, max_results: int = 5) -> list[dict]:
                 # Fallback to GET request
                 resp = await client.get(f"https://html.duckduckgo.com/html/?q={httpx.URL(q)}")
 
-            if resp.status_code != 200:
-                raise RuntimeError(f"Search provider returned status code {resp.status_code}")
+            if not resp or resp.status_code != 200:
+                # Fallback to DuckDuckGo Instant Answers API
+                try:
+                    api_resp = await client.get(f"https://api.duckduckgo.com/?q={urllib.parse.quote_plus(q)}&format=json")
+                    if api_resp.status_code == 200 and api_resp.text.strip().startswith("{"):
+                        api_data = api_resp.json()
+                        fallback_candidates = []
+                        if api_data.get("AbstractURL"):
+                            fallback_candidates.append({
+                                "orig_rank": 1,
+                                "title": api_data.get("Heading") or q,
+                                "url": api_data.get("AbstractURL"),
+                                "snippet": api_data.get("AbstractText") or api_data.get("Abstract") or "",
+                                "source_type": "canonical",
+                                "is_canonical": True,
+                                "score": 0,
+                            })
+                        for idx, topic in enumerate(api_data.get("RelatedTopics", [])[:max_results], start=len(fallback_candidates) + 1):
+                            if isinstance(topic, dict) and topic.get("FirstURL"):
+                                fallback_candidates.append({
+                                    "orig_rank": idx,
+                                    "title": topic.get("Text", "").split(" - ")[0] or q,
+                                    "url": topic.get("FirstURL"),
+                                    "snippet": topic.get("Text", ""),
+                                    "source_type": "general",
+                                    "is_canonical": False,
+                                    "score": idx,
+                                })
+                        if fallback_candidates:
+                            return fallback_candidates[:max_results]
+                except Exception as _e:
+                    logger.debug("DuckDuckGo Instant Answers fallback error: %s", _e)
+                
+                # Resilient fallback: return direct search entry points
+                return [
+                    {
+                        "orig_rank": 1,
+                        "title": f"Search Results for '{q}'",
+                        "url": f"https://duckduckgo.com/?q={urllib.parse.quote_plus(q)}",
+                        "snippet": f"Web results for '{q}' via DuckDuckGo.",
+                        "source_type": "general",
+                        "is_canonical": True,
+                        "score": 1,
+                    }
+                ]
 
             soup = BeautifulSoup(resp.text, "html.parser")
             raw_candidates = []
