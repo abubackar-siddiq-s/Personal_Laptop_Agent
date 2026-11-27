@@ -27,7 +27,7 @@ from app.core.security import audit, sanitize_sensitive_strings
 
 logger = logging.getLogger("laptop_ai.credential_manager")
 
-SUPPORTED_PROVIDERS = ("gemini", "groq", "openrouter")
+SUPPORTED_PROVIDERS = ("gemini", "groq", "openrouter", "deepseek")
 APPLICATION_ENTROPY = b"LAPTOP_AI_DPAPI_ENTROPY_V1"
 
 
@@ -223,6 +223,8 @@ def parse_env_key(key_name: str, value: str) -> dict | None:
         provider = "groq"
     elif k.startswith(("openrouter", "open_router")):
         provider = "openrouter"
+    elif k.startswith("deepseek"):
+        provider = "deepseek"
     else:
         return None
 
@@ -1092,6 +1094,10 @@ class CredentialManager:
                     r = await client.get(url, headers=headers)
                 elif p == "openrouter":
                     url = "https://openrouter.ai/api/v1/auth/key"
+                    headers = {"Authorization": f"Bearer {api_key}"}
+                    r = await client.get(url, headers=headers)
+                elif p == "deepseek":
+                    url = "https://api.deepseek.com/models"
                     headers = {"Authorization": f"Bearer {api_key}"}
                     r = await client.get(url, headers=headers)
                 elif p == "gemini":

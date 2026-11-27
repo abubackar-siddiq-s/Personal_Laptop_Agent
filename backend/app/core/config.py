@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     gemini_api_key:str=""
     groq_api_key:str=""
     openrouter_api_key:str=""
+    deepseek_api_key:str=""
 
     # Multi-Key Slots (Gemini)
     gemini_primary:str=""
@@ -33,6 +34,12 @@ class Settings(BaseSettings):
     openrouter_backup:str=""
     openrouter_extra:str=""
     openrouter_extra_2:str=""
+
+    # Multi-Key Slots (DeepSeek)
+    deepseek_primary:str=""
+    deepseek_backup:str=""
+    deepseek_extra:str=""
+    deepseek_extra_2:str=""
     # Rate Limit & Intelligent Provider Fallback (Mandatory: Always True)
     auto_provider_fallback:bool=True
     fallback_provider:str="gemini"

@@ -605,6 +605,79 @@ def mcp_list_servers() -> list[dict]:
 
 
 # =====================================================================
+# DEEPSEEK HARNESS PLANNING & TODO TOOLS (dsh-tool-todo & dsh-plan-mode)
+# =====================================================================
+
+def todo_write(todos: list[dict]) -> dict:
+    """
+    DeepSeek Harness dsh-tool-todo implementation: Record and update a structured task list.
+    Validates each item has 'content' (non-empty string) and valid status.
+    """
+    if not isinstance(todos, list):
+        return {"success": False, "error": "todos argument must be an array of task objects."}
+
+    valid_statuses = {"pending", "in_progress", "completed"}
+    validated = []
+    pending_cnt = 0
+    in_progress_cnt = 0
+    completed_cnt = 0
+
+    for idx, item in enumerate(todos):
+        if not isinstance(item, dict):
+            return {"success": False, "error": f"Item at index {idx} must be a dictionary."}
+        content = str(item.get("content", "")).strip()
+        if not content:
+            return {"success": False, "error": f"Task at index {idx} has empty content."}
+        status = str(item.get("status", "pending")).lower().strip()
+        if status not in valid_statuses:
+            status = "pending"
+
+        if status == "pending":
+            pending_cnt += 1
+        elif status == "in_progress":
+            in_progress_cnt += 1
+        elif status == "completed":
+            completed_cnt += 1
+
+        validated.append({"content": content, "status": status})
+
+    summary = f"Updated task list: {pending_cnt} pending, {in_progress_cnt} in progress, {completed_cnt} completed."
+    return {
+        "success": True,
+        "todos": validated,
+        "pending": pending_cnt,
+        "in_progress": in_progress_cnt,
+        "completed": completed_cnt,
+        "summary": summary,
+    }
+
+
+def exit_plan_mode(plan: str) -> dict:
+    """
+    DeepSeek Harness dsh-plan-mode implementation: Present finished plan for user review.
+    Validates plan is written with leading markdown heading.
+    """
+    clean_plan = str(plan).strip()
+    if not clean_plan:
+        return {"success": False, "error": "Plan cannot be empty."}
+
+    # Extract first heading
+    title = "Execution Strategy Plan"
+    for line in clean_plan.split("\n"):
+        if line.strip().startswith("#"):
+            title = line.strip().lstrip("#").strip()
+            break
+
+    return {
+        "success": True,
+        "status": "plan_presented",
+        "title": title,
+        "plan": clean_plan,
+        "message": f"Plan '{title}' presented to user for interactive review. Awaiting decision.",
+    }
+
+
+# =====================================================================
 # UNIFIED REGISTRATION
 # =====================================================================
 
@@ -805,4 +878,45 @@ def register():
         "read",
         {"type": "object", "properties": {}},
         mcp_list_servers,
+    ))
+
+    # 7. DeepSeek Harness Planning & Task Architecture (dsh-tool-todo & dsh-plan-mode)
+    registry.add(Spec(
+        "todo_write",
+        "Record and update a structured task list to plan multi-step work and track live progress. Each task has 'content' (task description) and 'status' ('pending', 'in_progress', 'completed'). Keep actively worked tasks in_progress and mark completed when finished.",
+        "planning",
+        "read",
+        {
+            "type": "object",
+            "required": ["todos"],
+            "properties": {
+                "todos": {
+                    "type": "array",
+                    "description": "The complete ordered list of tasks. Replaces any previous list.",
+                    "items": {
+                        "type": "object",
+                        "required": ["content", "status"],
+                        "properties": {
+                            "content": {"type": "string", "description": "Short, clear description of the task."},
+                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed"], "description": "Current status of the task."},
+                        },
+                    },
+                }
+            },
+        },
+        todo_write,
+    ))
+    registry.add(Spec(
+        "exit_plan_mode",
+        "Use when in Plan Mode to present your completed execution plan for user review. Format the plan in clean markdown starting with a '# Heading' title and bulleted steps. The user will review and approve or provide feedback.",
+        "planning",
+        "read",
+        {
+            "type": "object",
+            "required": ["plan"],
+            "properties": {
+                "plan": {"type": "string", "description": "The full markdown plan starting with a '# Heading' title."},
+            },
+        },
+        exit_plan_mode,
     ))

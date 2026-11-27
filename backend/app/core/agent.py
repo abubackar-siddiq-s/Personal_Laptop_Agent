@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from app.core.config import settings
 from app.core.db import conn
@@ -13,6 +14,7 @@ from app.core.token_budget import (
     compact_tool_definitions,
     filter_relevant_tools,
     deduplicate_tool_messages,
+    compact_older_tool_messages,
     PROVIDER_LIMITS,
 )
 from app.providers.router import (
@@ -25,6 +27,7 @@ from app.providers.router import (
     is_vision_capable,
 )
 from app.tools.registry import registry
+import app.tools.native
 from app.core.conversation_intelligence import get_injected_memory_context
 
 logger = logging.getLogger("laptop_ai.agent")
@@ -133,6 +136,56 @@ class AgentResult:
     model_used: str = "openai/gpt-oss-20b"
     fallback_occurred: bool = False
     fallback_from: str | None = None
+    todos: list[dict] = field(default_factory=list)
+    plan: dict | None = None
+    reasoning_content: str | None = None
+
+
+def extract_plan_from_text(text: str) -> tuple[dict | None, list[dict]]:
+    """
+    DeepSeek Harness Plan Extraction Helper:
+    When in Plan Mode, if the model formulates a structured strategy in its text response
+    (headings, bulleted or numbered action steps), extract the title, steps, overview,
+    and convert them into interactive plan and todo checklist structures.
+    """
+    if not text or not text.strip():
+        return None, []
+
+    lines = text.strip().split("\n")
+    title = "Execution Strategy Plan"
+    steps: list[str] = []
+    overview_lines: list[str] = []
+    found_heading = False
+
+    for line in lines:
+        sline = line.strip()
+        if not sline:
+            continue
+        if sline.startswith("#"):
+            if not found_heading:
+                title = sline.lstrip("#").strip()
+                found_heading = True
+            continue
+        if re.match(r"^(\d+\.|\-|\*|•)\s+", sline):
+            clean_step = re.sub(r"^(\d+\.|\-|\*|•)\s+", "", sline).strip()
+            if clean_step and len(clean_step) > 3:
+                steps.append(clean_step)
+        elif not steps and len(overview_lines) < 3:
+            overview_lines.append(sline)
+
+    if steps or found_heading:
+        plan_dict = {
+            "title": title,
+            "steps": steps,
+            "overview": " ".join(overview_lines) if overview_lines else None,
+            "raw_plan": text,
+        }
+        todos = [
+            {"id": f"todo-{idx + 1}", "content": st, "status": "pending"}
+            for idx, st in enumerate(steps[:8])
+        ]
+        return plan_dict, todos
+    return None, []
 
 
 class AgentEngine:
@@ -155,6 +208,7 @@ class AgentEngine:
         conversation_id: int | None = None,
         checkpoint_executions: list[ToolExecutionRecord] | None = None,
         on_event: Callable[[dict], Any] | None = None,
+        plan_mode: bool = False,
     ) -> AgentResult:
         """
         Run the structured agent loop with preflight token budgeting,
@@ -196,8 +250,10 @@ class AgentEngine:
         else:
             active_provider = req_prov
             active_model = req_model if req_model not in ("auto", "none", "") else (
-                "gemini-2.5-flash" if active_provider == "gemini" else (
-                    "openai/gpt-oss-20b" if active_provider == "groq" else "openrouter/auto"
+                "deepseek-chat" if active_provider == "deepseek" else (
+                    "gemini-2.5-flash" if active_provider == "gemini" else (
+                        "openai/gpt-oss-20b" if active_provider == "groq" else "openrouter/auto"
+                    )
                 )
             )
 
@@ -219,6 +275,33 @@ class AgentEngine:
         if learning_hint:
             active_system_prompt = (active_system_prompt + "\n\n" + learning_hint).strip()
 
+        # DeepSeek Harness Plan Mode (/plan command & parameter)
+        clean_user_message = user_message
+        is_plan_mode = plan_mode
+        if clean_user_message.strip().startswith("/plan"):
+            parts = clean_user_message.strip().split(maxsplit=1)
+            if len(parts) > 1 and parts[1].lower().strip() == "off":
+                is_plan_mode = False
+                clean_user_message = "Plan mode disabled. Proceed with direct execution."
+            else:
+                is_plan_mode = True
+                if len(parts) > 1:
+                    clean_user_message = parts[1]
+                else:
+                    clean_user_message = "Please explore the system context, formulate a structured strategy, and present your execution plan for review."
+
+        if is_plan_mode:
+            plan_guidance = (
+                "## DEEPSEEK HARNESS PLAN MODE ACTIVE\n"
+                "You are currently operating in Plan Mode. Explore and design a strategy before taking action.\n"
+                "- Do NOT perform destructive, state-altering, or external actions before the plan is approved.\n"
+                "- Use read-only diagnostic tools to inspect files, terminal diagnostics, or active windows.\n"
+                "- Track your breakdown of steps using the `todo_write` tool.\n"
+                "- When ready, present your completed plan to the user using `exit_plan_mode(plan=...)` with a '# Heading' title and bulleted action steps.\n"
+                "The user will review your proposed plan and decide whether to approve it or request revisions."
+            )
+            active_system_prompt = (active_system_prompt + "\n\n" + plan_guidance).strip()
+
         import time
         start_time = time.perf_counter()
 
@@ -226,7 +309,7 @@ class AgentEngine:
             if active_provider == "gemini":
                 res = await self._run_gemini_loop(
                     model=active_model,
-                    user_message=user_message,
+                    user_message=clean_user_message,
                     history=compacted_history,
                     executions=executions,
                     conversation_id=conversation_id,
@@ -237,7 +320,7 @@ class AgentEngine:
                 res = await self._run_openai_loop(
                     provider=active_provider,
                     model=active_model,
-                    user_message=user_message,
+                    user_message=clean_user_message,
                     history=compacted_history,
                     executions=executions,
                     conversation_id=conversation_id,
@@ -246,6 +329,14 @@ class AgentEngine:
                 )
             res.provider_used = active_provider
             res.model_used = active_model
+
+            if is_plan_mode:
+                if not getattr(res, "plan", None):
+                    extracted_plan, extracted_todos = extract_plan_from_text(res.reply)
+                    if extracted_plan:
+                        res.plan = extracted_plan
+                    if not getattr(res, "todos", None) and extracted_todos:
+                        res.todos = extracted_todos
 
             # OpenJarvis: Record successful interaction trace
             latency_ms = (time.perf_counter() - start_time) * 1000
@@ -299,7 +390,7 @@ class AgentEngine:
                         if fb_provider == "gemini":
                             res = await self._run_gemini_loop(
                                 model=fb_model,
-                                user_message=user_message,
+                                user_message=clean_user_message,
                                 history=compacted_history,
                                 executions=executions,
                                 conversation_id=conversation_id,
@@ -310,7 +401,7 @@ class AgentEngine:
                             res = await self._run_openai_loop(
                                 provider=fb_provider,
                                 model=fb_model,
-                                user_message=user_message,
+                                user_message=clean_user_message,
                                 history=compacted_history,
                                 executions=executions,
                                 conversation_id=conversation_id,
@@ -348,6 +439,13 @@ class AgentEngine:
                             provider_used=fb_provider,
                             lesson_learned=f"Recovered via {fb_provider} fallback after {active_provider} limit.",
                         )
+                        if is_plan_mode:
+                            if not getattr(res, "plan", None):
+                                extracted_plan, extracted_todos = extract_plan_from_text(res.reply)
+                                if extracted_plan:
+                                    res.plan = extracted_plan
+                                if not getattr(res, "todos", None) and extracted_todos:
+                                    res.todos = extracted_todos
                         return res
 
                     except Exception as fb_err:
@@ -570,12 +668,15 @@ class AgentEngine:
         max_tool_chars = PROVIDER_LIMITS.get(provider, {}).get("max_tool_chars", 2500)
         final_reply = ""
         iteration = 0
+        active_todos: list[dict] = []
+        active_plan: dict | None = None
+        collected_reasoning: str | None = None
 
         while iteration < self.max_iterations:
             iteration += 1
 
-            # Deduplicate repetitive tool outputs before each call
-            cleaned_messages = deduplicate_tool_messages(messages)
+            # DeepSeek Harness compaction pruner & deduplication
+            cleaned_messages = compact_older_tool_messages(deduplicate_tool_messages(messages))
 
             turn_res = await chat_turn(
                 provider=provider,
@@ -583,6 +684,20 @@ class AgentEngine:
                 messages=cleaned_messages,
                 tools=tools if tools else None,
             )
+
+            # DeepSeek R1 Reasoning / Thinking Content streaming
+            if turn_res.reasoning_content:
+                collected_reasoning = (
+                    (collected_reasoning + "\n" + turn_res.reasoning_content).strip()
+                    if collected_reasoning else turn_res.reasoning_content
+                )
+                if on_event:
+                    try:
+                        ev = on_event({"event": "reasoning_chunk", "content": turn_res.reasoning_content})
+                        if asyncio.iscoroutine(ev):
+                            await ev
+                    except Exception:
+                        pass
 
             # If no tool calls, the model provided its final answer
             if not turn_res.tool_calls:
@@ -607,6 +722,30 @@ class AgentEngine:
                 )
                 if record not in executions:
                     executions.append(record)
+
+                # DeepSeek Harness dsh-tool-todo and dsh-plan-mode event hooks
+                if record.tool_name == "todo_write" and isinstance(record.result, dict) and "todos" in record.result:
+                    active_todos = record.result["todos"]
+                    if on_event:
+                        try:
+                            ev = on_event({"event": "todo_update", "todos": active_todos})
+                            if asyncio.iscoroutine(ev):
+                                await ev
+                        except Exception:
+                            pass
+                elif record.tool_name == "exit_plan_mode" and isinstance(record.result, dict):
+                    active_plan = record.result
+                    if on_event:
+                        try:
+                            ev = on_event({
+                                "event": "plan_proposed",
+                                "title": record.result.get("title", "Execution Strategy Plan"),
+                                "plan": record.result.get("plan", ""),
+                            })
+                            if asyncio.iscoroutine(ev):
+                                await ev
+                        except Exception:
+                            pass
 
                 if on_event:
                     try:
@@ -654,7 +793,14 @@ class AgentEngine:
             else:
                 final_reply = "I processed your request, but no action or output was generated."
 
-        return AgentResult(reply=final_reply, tool_executions=executions, iterations=iteration)
+        return AgentResult(
+            reply=final_reply,
+            tool_executions=executions,
+            iterations=iteration,
+            todos=active_todos,
+            plan=active_plan,
+            reasoning_content=collected_reasoning,
+        )
 
     async def _run_gemini_loop(
         self,
@@ -685,6 +831,8 @@ class AgentEngine:
         gemini_tools = registry.get_gemini_tools()
         final_reply = ""
         iteration = 0
+        active_todos: list[dict] = []
+        active_plan: dict | None = None
 
         while iteration < self.max_iterations:
             iteration += 1
@@ -717,6 +865,30 @@ class AgentEngine:
                 )
                 if record not in executions:
                     executions.append(record)
+
+                # DeepSeek Harness dsh-tool-todo and dsh-plan-mode event hooks
+                if record.tool_name == "todo_write" and isinstance(record.result, dict) and "todos" in record.result:
+                    active_todos = record.result["todos"]
+                    if on_event:
+                        try:
+                            ev = on_event({"event": "todo_update", "todos": active_todos})
+                            if asyncio.iscoroutine(ev):
+                                await ev
+                        except Exception:
+                            pass
+                elif record.tool_name == "exit_plan_mode" and isinstance(record.result, dict):
+                    active_plan = record.result
+                    if on_event:
+                        try:
+                            ev = on_event({
+                                "event": "plan_proposed",
+                                "title": record.result.get("title", "Execution Strategy Plan"),
+                                "plan": record.result.get("plan", ""),
+                            })
+                            if asyncio.iscoroutine(ev):
+                                await ev
+                        except Exception:
+                            pass
 
                 if on_event:
                     try:
@@ -777,7 +949,13 @@ class AgentEngine:
             else:
                 final_reply = "I processed your request, but no action or output was generated."
 
-        return AgentResult(reply=final_reply, tool_executions=executions, iterations=iteration)
+        return AgentResult(
+            reply=final_reply,
+            tool_executions=executions,
+            iterations=iteration,
+            todos=active_todos,
+            plan=active_plan,
+        )
 
 
 agent_engine = AgentEngine()

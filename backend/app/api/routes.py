@@ -279,6 +279,7 @@ class Chat(BaseModel):
     conversation_id: int | None = None
     provider: str = "auto"
     model: str = "auto"
+    plan_mode: bool = False
 
 
 class Key(BaseModel):
@@ -710,6 +711,7 @@ async def chat(b: Chat):
             user_message=b.message,
             conversation_history=history,
             conversation_id=cid,
+            plan_mode=b.plan_mode,
         )
         answer = agent_res.reply
         # Strip internal developer fallback notices so they never pollute end-user chat storage or dashboard
@@ -755,6 +757,9 @@ async def chat(b: Chat):
         "fallback_occurred": fb_occ,
         "fallback_from": fb_from,
         "tool_executions": tool_execs,
+        "todos": getattr(agent_res, "todos", []),
+        "plan": getattr(agent_res, "plan", None),
+        "reasoning_content": getattr(agent_res, "reasoning_content", None),
     }
 
 
@@ -804,6 +809,7 @@ async def chat_stream(b: Chat):
                     conversation_history=history,
                     conversation_id=cid,
                     on_event=_on_event,
+                    plan_mode=b.plan_mode,
                 )
                 await event_queue.put({"__done__": True, "result": res})
             except Exception as ex:
@@ -832,7 +838,7 @@ async def chat_stream(b: Chat):
                         "approval_id": tx.approval_id,
                     })
 
-                yield f"data: {json.dumps({'event': 'completion', 'conversation_id': cid, 'reply': clean_answer, 'provider_used': agent_res.provider_used, 'model_used': agent_res.model_used, 'tool_executions': tool_execs})}\n\n"
+                yield f"data: {json.dumps({'event': 'completion', 'conversation_id': cid, 'reply': clean_answer, 'provider_used': agent_res.provider_used, 'model_used': agent_res.model_used, 'tool_executions': tool_execs, 'todos': getattr(agent_res, 'todos', []), 'plan': getattr(agent_res, 'plan', None), 'reasoning_content': getattr(agent_res, 'reasoning_content', None)})}\n\n"
                 break
             elif "__error__" in ev:
                 err_msg = f"⚠️ **Execution error:** {ev['error']}"

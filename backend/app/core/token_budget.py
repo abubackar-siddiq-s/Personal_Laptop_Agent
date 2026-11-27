@@ -23,6 +23,12 @@ PROVIDER_LIMITS: dict[str, dict[str, int]] = {
         "max_tool_chars": 8000,
         "max_history_turns": 6,
     },
+    "deepseek": {
+        "max_context_tokens": 64000,
+        "max_output_tokens": 4096,
+        "max_tool_chars": 16000,
+        "max_history_turns": 8,
+    },
 }
 
 
@@ -476,3 +482,29 @@ def deduplicate_tool_messages(messages: list[dict]) -> list[dict]:
 
         cleaned.append(m)
     return cleaned
+
+
+def compact_older_tool_messages(messages: list[dict], preserve_last_n: int = 2) -> list[dict]:
+    """
+    DeepSeek Harness compaction-tool-result-pruner: Compact older tool results in prompt context
+    while keeping recent results full.
+    """
+    tool_indices = [i for i, m in enumerate(messages) if m.get("role") in ("tool", "function")]
+    if len(tool_indices) <= preserve_last_n:
+        return messages
+
+    prune_set = set(tool_indices[:-preserve_last_n])
+    compacted = []
+    for i, m in enumerate(messages):
+        if i in prune_set:
+            raw = m.get("content", "")
+            if isinstance(raw, str) and len(raw) > 350:
+                compacted.append({
+                    **m,
+                    "content": raw[:200] + f"\n... [DeepSeek Pruner: Compacted {len(raw) - 200} chars for token efficiency]"
+                })
+            else:
+                compacted.append(m)
+        else:
+            compacted.append(m)
+    return compacted

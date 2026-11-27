@@ -818,20 +818,20 @@ class ProviderSelector:
     """
     TASK_PREFERENCES = {
         "vision": [("gemini", "gemini-2.5-flash")],
-        "coding": [("gemini", "gemini-2.5-flash"), ("groq", "openai/gpt-oss-20b"), ("openrouter", "openrouter/auto")],
-        "reasoning": [("gemini", "gemini-2.5-flash"), ("groq", "openai/gpt-oss-20b"), ("openrouter", "openrouter/auto")],
-        "file_analysis": [("gemini", "gemini-2.5-flash"), ("openrouter", "openrouter/auto"), ("groq", "openai/gpt-oss-20b")],
-        "browser_research": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-2.5-flash"), ("openrouter", "openrouter/auto")],
-        "general": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-2.5-flash"), ("openrouter", "openrouter/auto")],
+        "coding": [("deepseek", "deepseek-chat"), ("gemini", "gemini-2.5-flash"), ("groq", "openai/gpt-oss-20b"), ("openrouter", "openrouter/auto")],
+        "reasoning": [("deepseek", "deepseek-reasoner"), ("gemini", "gemini-2.5-flash"), ("groq", "openai/gpt-oss-20b"), ("openrouter", "openrouter/auto")],
+        "file_analysis": [("gemini", "gemini-2.5-flash"), ("deepseek", "deepseek-chat"), ("openrouter", "openrouter/auto"), ("groq", "openai/gpt-oss-20b")],
+        "browser_research": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-2.5-flash"), ("deepseek", "deepseek-chat"), ("openrouter", "openrouter/auto")],
+        "general": [("groq", "openai/gpt-oss-20b"), ("gemini", "gemini-2.5-flash"), ("deepseek", "deepseek-chat"), ("openrouter", "openrouter/auto")],
     }
 
     @classmethod
     def get_fallback_order(cls, initial_provider: str) -> list[str]:
         """Return fallback provider order excluding the currently exhausted provider."""
         init = initial_provider.lower().strip()
-        all_provs = ["gemini", "groq", "openrouter"]
+        all_provs = ["gemini", "deepseek", "groq", "openrouter"]
         # Prioritize Gemini for robust capacity and multimodal support
-        order = [p for p in ["gemini", "groq", "openrouter"] if p != init]
+        order = [p for p in all_provs if p != init]
         return order
 
     @classmethod
@@ -871,7 +871,7 @@ class ProviderSelector:
                     for p, m in candidates:
                         if p == pref:
                             return (p, m)
-                    model_id = "gemini-2.5-flash" if pref == "gemini" else ("openai/gpt-oss-20b" if pref == "groq" else "openrouter/auto")
+                    model_id = "deepseek-chat" if pref == "deepseek" else ("gemini-2.5-flash" if pref == "gemini" else ("openai/gpt-oss-20b" if pref == "groq" else "openrouter/auto"))
                     return (pref, model_id)
 
         # 2. Dynamic auto-selection: evaluate candidates that currently have eligible, non-cooldown credentials

@@ -62,6 +62,7 @@ def get_key(provider: str) -> str:
         "gemini": settings.gemini_api_key,
         "groq": settings.groq_api_key,
         "openrouter": settings.openrouter_api_key,
+        "deepseek": settings.deepseek_api_key,
     }.get(provider, "")
     return key.strip("'\" \t\r\n")
 
@@ -70,7 +71,7 @@ def status() -> dict:
     st = {}
     try:
         from app.core.credential_manager import CredentialManager
-        for k in ["gemini", "groq", "openrouter"]:
+        for k in ["gemini", "groq", "openrouter", "deepseek"]:
             active_key = get_key(k)
             creds = CredentialManager.list_credentials(k)
             primary = next((c for c in creds if c["is_primary"]), None)
@@ -90,7 +91,7 @@ def status() -> dict:
                 "configured": bool(get_key(k)),
                 "masked_key": ("••••" + get_key(k)[-4:] if len(get_key(k)) >= 4 else ""),
             }
-            for k in ["gemini", "groq", "openrouter"]
+            for k in ["gemini", "groq", "openrouter", "deepseek"]
         }
 
 
@@ -117,6 +118,7 @@ class TurnResult(BaseModel):
     content: str
     tool_calls: list[ToolCall] = []
     raw_message: dict | None = None
+    reasoning_content: str | None = None
 
 
 async def complete(provider: str, model: str, messages: list[dict]) -> str:
@@ -275,7 +277,7 @@ async def _openai_compatible_turn(
     system_instruction: str,
     cred_id: str = "",
 ) -> TurnResult:
-    url = "https://api.groq.com/openai/v1/chat/completions" if provider == "groq" else "https://openrouter.ai/api/v1/chat/completions"
+    url = "https://api.groq.com/openai/v1/chat/completions" if provider == "groq" else ("https://api.deepseek.com/chat/completions" if provider == "deepseek" else "https://openrouter.ai/api/v1/chat/completions")
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -393,6 +395,7 @@ async def _openai_compatible_turn(
 
     msg = data["choices"][0]["message"]
     content = msg.get("content") or ""
+    reasoning_content = msg.get("reasoning_content") or None
 
     tool_calls: list[ToolCall] = []
     if "tool_calls" in msg and msg["tool_calls"]:
@@ -412,7 +415,7 @@ async def _openai_compatible_turn(
                 args=args,
             ))
 
-    return TurnResult(content=content, tool_calls=tool_calls, raw_message=msg)
+    return TurnResult(content=content, tool_calls=tool_calls, raw_message=msg, reasoning_content=reasoning_content)
 
 
 async def _gemini_turn(

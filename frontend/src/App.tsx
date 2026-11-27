@@ -377,6 +377,9 @@ export default function App() {
   const [approvalDecisionType, setApprovalDecisionType] = useState<'approve' | 'reject' | null>(null);
   const [emergencyActive, setEmergencyActive] = useState<boolean>(false);
 
+  // DeepSeek Harness: Autonomous Plan Mode State (dsh-plan-mode)
+  const [planModeActive, setPlanModeActive] = useState<boolean>(false);
+
   // Settings & Credentials Modal
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   // Edge Neural TTS (Tamil & English) States
@@ -851,6 +854,7 @@ export default function App() {
         body: JSON.stringify({
           message: text,
           conversation_id: cid,
+          plan_mode: planModeActive,
         }),
       });
 
@@ -864,6 +868,9 @@ export default function App() {
         role: 'assistant',
         content: res.reply,
         tool_executions: res.tool_executions || [],
+        reasoning_content: res.reasoning_content || null,
+        todos: res.todos || [],
+        plan: res.plan || null,
       };
       setMessages((prev) => [...prev, assistantMsg]);
       if (autoSpeakEnabled && res.reply) {
@@ -1345,7 +1352,115 @@ export default function App() {
                         </div>
                       )}
                       <div className={m.role === 'user' ? 'user-bubble' : 'assistant-content'}>
-                        {m.role === 'user' ? m.content : renderMarkdown(m.content)}
+                        {m.role === 'user' ? (
+                          m.content
+                        ) : (
+                          <>
+                            {/* DeepSeek R1 Reasoning / Thinking Process Accordion */}
+                            {m.reasoning_content && (
+                              <div className="reasoning-accordion">
+                                <details className="reasoning-details">
+                                  <summary className="reasoning-summary">
+                                    <div className="reasoning-summary-left">
+                                      <Sparkles size={13} color="#a855f7" />
+                                      <span className="reasoning-title">DeepSeek R1 Thinking Process</span>
+                                    </div>
+                                    <span className="reasoning-badge">CoT Trace</span>
+                                  </summary>
+                                  <div className="reasoning-body">
+                                    <pre className="reasoning-text">{m.reasoning_content}</pre>
+                                  </div>
+                                </details>
+                              </div>
+                            )}
+
+                            {/* DeepSeek Harness Live Todo Checklist */}
+                            {Array.isArray(m.todos) && m.todos.length > 0 && (
+                              <div className="todo-checklist-card">
+                                <div className="todo-checklist-header">
+                                  <div className="todo-checklist-title">
+                                    <Activity size={14} color="#38bdf8" />
+                                    <span>Task Checklist & Strategy Steps</span>
+                                  </div>
+                                  <span className="todo-counter">
+                                    {m.todos.filter((t: any) => t.status === 'completed').length} / {m.todos.length} Done
+                                  </span>
+                                </div>
+                                <div className="todo-items-list">
+                                  {m.todos.map((todo: any, tIdx: number) => (
+                                    <div key={todo.id || tIdx} className={`todo-item todo-${todo.status}`}>
+                                      <div className="todo-status-icon">
+                                        {todo.status === 'completed' ? (
+                                          <CheckCheck size={14} color="#10b981" />
+                                        ) : todo.status === 'in_progress' ? (
+                                          <Loader2 size={14} className="animate-spin" color="#38bdf8" />
+                                        ) : (
+                                          <div className="todo-dot-pending" />
+                                        )}
+                                      </div>
+                                      <span className="todo-content">{todo.content}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* DeepSeek Harness Plan Review Card */}
+                            {m.plan && (
+                              <div className="plan-review-card">
+                                <div className="plan-review-header">
+                                  <div className="plan-review-title">
+                                    <Compass size={16} color="#38bdf8" />
+                                    <span>Proposed Strategy: {m.plan.title || 'Plan'}</span>
+                                  </div>
+                                  <span className="plan-status-badge">PLAN PROPOSED</span>
+                                </div>
+                                <div className="plan-review-content">
+                                  {m.plan.overview && (
+                                    <p style={{ marginBottom: 10, color: '#e2e8f0', fontWeight: 500 }}>
+                                      {m.plan.overview}
+                                    </p>
+                                  )}
+                                  {Array.isArray(m.plan.steps) && m.plan.steps.length > 0 && (
+                                    <ol style={{ paddingLeft: 18, margin: 0 }}>
+                                      {m.plan.steps.map((step: string, sIdx: number) => (
+                                        <li key={sIdx} style={{ marginBottom: 6 }}>{step}</li>
+                                      ))}
+                                    </ol>
+                                  )}
+                                  {m.plan.raw_plan && (!m.plan.steps || m.plan.steps.length === 0) && (
+                                    <div style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 12 }}>
+                                      {m.plan.raw_plan}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="plan-review-actions">
+                                  <button
+                                    className="btn-approve-plan"
+                                    onClick={() => {
+                                      setInputText(`Approve and carry out plan: ${m.plan.title || 'strategy'}`);
+                                      textareaRef.current?.focus();
+                                    }}
+                                  >
+                                    <Check size={14} />
+                                    <span>Approve & Carry Out Plan</span>
+                                  </button>
+                                  <button
+                                    className="btn-revise-plan"
+                                    onClick={() => {
+                                      setInputText(`Revise plan: `);
+                                      textareaRef.current?.focus();
+                                    }}
+                                  >
+                                    <span>Request Revision</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {renderMarkdown(m.content)}
+                          </>
+                        )}
                       </div>
                     </div>
                   ))
@@ -1423,6 +1538,15 @@ export default function App() {
             {/* Bottom Fixed Composer */}
             <div className="chat-composer-container">
               <div className="composer-quick-chips">
+                <button
+                  type="button"
+                  className={`btn-plan-mode-pill ${planModeActive ? 'active' : ''}`}
+                  onClick={() => setPlanModeActive(!planModeActive)}
+                  title="DeepSeek Plan Mode: Explore and formulate a strategy before executing tools"
+                >
+                  <Compass size={13} />
+                  <span>Plan Mode {planModeActive ? 'ON' : 'OFF'}</span>
+                </button>
                 <button
                   className="quick-chip"
                   onClick={() => {
@@ -1920,6 +2044,7 @@ export default function App() {
                 const primaryProv = primaryCred?.provider || 'gemini';
                 const isGroqPrimary = primaryProv === 'groq';
                 const isGeminiPrimary = primaryProv === 'gemini';
+                const isDeepSeekPrimary = primaryProv === 'deepseek';
 
                 return (
                   <div className="failover-diagram-card">
@@ -1943,6 +2068,16 @@ export default function App() {
                         <div className="node-sub">Ultra-fast OSS Llama 3.3</div>
                         <span className={`node-pill ${isGroqPrimary ? 'pill-active' : 'pill-standby'}`}>
                           {isGroqPrimary ? 'Active Primary' : 'Standby Mesh'}
+                        </span>
+                      </div>
+
+                      <div className="diagram-arrow">➔</div>
+
+                      <div className={`diagram-node ${isDeepSeekPrimary ? 'active' : 'standby'}`}>
+                        <div className="node-title">DeepSeek AI</div>
+                        <div className="node-sub">deepseek-chat / reasoner</div>
+                        <span className={`node-pill ${isDeepSeekPrimary ? 'pill-active' : 'pill-standby'}`}>
+                          {isDeepSeekPrimary ? 'Active Primary' : 'CoT Reasoning'}
                         </span>
                       </div>
 
@@ -2371,6 +2506,7 @@ export default function App() {
                     >
                       <option value="gemini">Google Gemini</option>
                       <option value="groq">Groq</option>
+                      <option value="deepseek">DeepSeek (V3 / R1)</option>
                       <option value="openrouter">OpenRouter</option>
                     </select>
                   </div>
