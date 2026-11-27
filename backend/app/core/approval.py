@@ -246,6 +246,19 @@ class ApprovalLifecycle:
             if cursor.rowcount == 0:
                 raise ApprovalError(f"Approval #{aid} was concurrently updated or is no longer pending", 409)
 
+            conv_id = row["conversation_id"] if "conversation_id" in row.keys() else None
+            if conv_id:
+                tool_name = row["tool_name"]
+                c.execute(
+                    "INSERT INTO messages(conversation_id, role, content) VALUES (?, 'assistant', ?)",
+                    (
+                        conv_id,
+                        f"🛑 **Action Rejected by User (Approval #{aid})**\n\n"
+                        f"- **Tool:** `{tool_name}`\n"
+                        f"- **Status:** `rejected` by {decision_by}\n"
+                    ),
+                )
+
         audit("approval.rejected", f"ID {aid} by {decision_by}")
         return {"id": aid, "status": "rejected", "decision_by": decision_by, "decision_at": now}
 

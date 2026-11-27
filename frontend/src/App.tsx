@@ -47,6 +47,7 @@ import {
   SplitSquareVertical,
   LayoutGrid,
   Terminal,
+  Loader2,
 } from 'lucide-react';
 
 const API = 'http://127.0.0.1:8000/api';
@@ -283,6 +284,66 @@ function MarkdownTable({ lines }: { lines: string[] }) {
   );
 }
 
+function formatToolLabel(toolName: string): string {
+  if (!toolName) return 'System Operation';
+  if (toolName.includes('terminal')) return 'Terminal Command';
+  if (toolName.includes('app.launch')) return 'Launch Application';
+  if (toolName.includes('browser.navigate')) return 'Navigate Browser';
+  if (toolName.includes('browser.click')) return 'Click Browser Element';
+  if (toolName.includes('browser.fill')) return 'Fill Form Input';
+  if (toolName.includes('filesystem') || toolName.includes('file')) return 'File Operation';
+  if (toolName.includes('python') || toolName.includes('code')) return 'Run Python Sandbox';
+  if (toolName.includes('desktop.window')) return 'Window Action';
+  return toolName.replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function renderToolIcon(toolName: string) {
+  if (!toolName) return <ShieldAlert size={15} color="#fbbf24" />;
+  if (toolName.includes('terminal')) return <Terminal size={15} color="#38bdf8" />;
+  if (toolName.includes('app.launch')) return <Monitor size={15} color="#a78bfa" />;
+  if (toolName.includes('browser')) return <Globe size={15} color="#34d399" />;
+  if (toolName.includes('file')) return <Folder size={15} color="#facc15" />;
+  if (toolName.includes('python') || toolName.includes('code')) return <Cpu size={15} color="#f472b6" />;
+  return <ShieldAlert size={15} color="#fbbf24" />;
+}
+
+function parseApprovalDetails(a: any) {
+  let parsedArgs: any = null;
+  const raw = a.args || a.params || a.payload_json;
+  if (typeof raw === 'string') {
+    try {
+      parsedArgs = JSON.parse(raw);
+    } catch {
+      parsedArgs = raw;
+    }
+  } else if (typeof raw === 'object' && raw !== null) {
+    parsedArgs = raw;
+  }
+
+  let summary = '';
+  if (parsedArgs && typeof parsedArgs === 'object') {
+    if (parsedArgs.command || parsedArgs.command_id) {
+      summary = `$ ${parsedArgs.command || parsedArgs.command_id}`;
+    } else if (parsedArgs.app_name) {
+      summary = `App: "${parsedArgs.app_name}"`;
+    } else if (parsedArgs.url) {
+      summary = `URL: ${parsedArgs.url}`;
+    } else if (parsedArgs.path || parsedArgs.file_path) {
+      summary = `Path: ${parsedArgs.path || parsedArgs.file_path}`;
+    } else if (parsedArgs.script) {
+      summary = `Script: ${String(parsedArgs.script).slice(0, 80)}`;
+    } else if (a.target || a.action_type) {
+      summary = `${a.action_type || 'Action'}: ${a.target || ''}`;
+    } else {
+      summary = JSON.stringify(parsedArgs, null, 2);
+    }
+  } else if (typeof parsedArgs === 'string') {
+    summary = parsedArgs;
+  }
+
+  return { parsedArgs, summary };
+}
+
 export default function App() {
   // Session & Initialization State (Zero bootstrap tokens required)
   const [isReady, setIsReady] = useState<boolean>(false);
@@ -311,6 +372,9 @@ export default function App() {
 
   // Approvals & System Safety
   const [pendingApprovals, setPendingApprovals] = useState<any[]>([]);
+  const [approvalPopupDismissed, setApprovalPopupDismissed] = useState<boolean>(false);
+  const [executingApprovalId, setExecutingApprovalId] = useState<number | null>(null);
+  const [approvalDecisionType, setApprovalDecisionType] = useState<'approve' | 'reject' | null>(null);
   const [emergencyActive, setEmergencyActive] = useState<boolean>(false);
 
   // Settings & Credentials Modal
@@ -498,15 +562,54 @@ export default function App() {
       const emRes = await req('/emergency/status').catch(() => ({ engaged: false }));
       if (emRes?.engaged) setEmergencyActive(true);
 
-      const appvs = await req('/approvals').catch(() => []);
-      if (Array.isArray(appvs)) {
-        setPendingApprovals(appvs.filter((a: any) => a.status === 'pending'));
-      }
+      fetchPendingApprovals();
 
       loadMemoriesData();
       loadJarvisTelemetry();
     } catch (_) {}
   }
+
+  // Fetch Pending Action Approvals (Both Core Tools & Automations)
+  const fetchPendingApprovals = React.useCallback(async () => {
+    try {
+      const [coreAppvs, autoAppvs] = await Promise.all([
+        req('/approvals?status=pending').catch(() => []),
+        req('/v1/approvals').catch(() => []),
+      ]);
+
+      const combined: any[] = [];
+      if (Array.isArray(coreAppvs)) {
+        for (const c of coreAppvs) {
+          combined.push({ ...c, is_automation: false });
+        }
+      }
+      if (Array.isArray(autoAppvs)) {
+        for (const a of autoAppvs) {
+          combined.push({
+            ...a,
+            is_automation: true,
+            tool_name: a.action_type || 'automation.step',
+            args: a.payload_json || { target: a.target },
+            risk: 'approval',
+          });
+        }
+      }
+
+      setPendingApprovals((prev) => {
+        if (combined.length > 0 && combined.length > prev.length) {
+          setApprovalPopupDismissed(false);
+        }
+        return combined;
+      });
+    } catch (_) {}
+  }, []);
+
+  // Poll for approvals every 3 seconds so incoming agent requests pop up instantly
+  useEffect(() => {
+    fetchPendingApprovals();
+    const interval = setInterval(fetchPendingApprovals, 3000);
+    return () => clearInterval(interval);
+  }, [fetchPendingApprovals]);
 
   // OpenJarvis Telemetry & Continuous Learning
   async function loadJarvisTelemetry() {
@@ -766,6 +869,7 @@ export default function App() {
       if (autoSpeakEnabled && res.reply) {
         handleSpeakText(res.reply, messages.length + 1);
       }
+      fetchPendingApprovals();
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -773,6 +877,7 @@ export default function App() {
       ]);
     } finally {
       setIsGenerating(false);
+      fetchPendingApprovals();
     }
   }
 
@@ -783,16 +888,33 @@ export default function App() {
     }
   }
 
-  // In-Chat Approval Decision
-  async function handleApproval(id: number, approve: boolean) {
+  // Action Approval Decision (Approve/Accept or Reject/Deny)
+  async function handleApproval(a: any, approve: boolean) {
+    const id = typeof a === 'object' ? a.id : a;
+    const isAuto = typeof a === 'object' && Boolean(a.is_automation);
     try {
-      await req(`/approvals/${id}/decision?approve=${approve}`, { method: 'POST' });
-      setPendingApprovals((prev) => prev.filter((a) => a.id !== id));
+      setExecutingApprovalId(id);
+      setApprovalDecisionType(approve ? 'approve' : 'reject');
+      if (isAuto) {
+        await req(`/v1/approvals/${id}`, {
+          method: 'POST',
+          body: JSON.stringify({ decision: approve ? 'approved' : 'denied' }),
+        });
+      } else {
+        await req(`/approvals/${id}/decision?approve=${approve}`, { method: 'POST' });
+      }
+      setPendingApprovals((prev) => prev.filter((item) => item.id !== id));
       if (cid) {
         const msgs = await req(`/conversations/${cid}/messages`).catch(() => []);
         if (Array.isArray(msgs)) setMessages(msgs);
       }
-    } catch (_) {}
+      fetchPendingApprovals();
+    } catch (err: any) {
+      console.error('Approval decision error:', err);
+    } finally {
+      setExecutingApprovalId(null);
+      setApprovalDecisionType(null);
+    }
   }
 
   // Emergency Stop Toggle
@@ -856,6 +978,83 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {/* Global Floating Action Approval Notification Pop-up (Minimal, Clean & Contextual) */}
+      {!approvalPopupDismissed && pendingApprovals.length > 0 && (
+        <div className="floating-approval-portal">
+          {pendingApprovals.map((a) => {
+            const { summary } = parseApprovalDetails(a);
+            const isExecuting = executingApprovalId === a.id;
+            return (
+              <div key={a.id} className="floating-approval-toast">
+                <div className="approval-toast-header">
+                  <div className="approval-toast-title-box">
+                    <div className="approval-toast-icon-badge">
+                      <ShieldAlert size={16} />
+                    </div>
+                    <div>
+                      <div className="approval-toast-main-title">Action Authorization Required</div>
+                      <div className="approval-toast-sub-title">System Safety Gate · Approval #{a.id}</div>
+                    </div>
+                  </div>
+                  <div className="approval-toast-header-actions">
+                    <span className={`approval-toast-risk-badge ${a.risk === 'critical' ? 'risk-critical' : ''}`}>
+                      {a.risk === 'critical' ? 'CRITICAL' : 'ELEVATED'}
+                    </span>
+                    <button
+                      className="approval-toast-btn-dismiss"
+                      onClick={() => setApprovalPopupDismissed(true)}
+                      title="Minimize notification"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="approval-toast-body">
+                  <div className="approval-toast-operation-pill">
+                    {renderToolIcon(a.tool_name)}
+                    <span>{formatToolLabel(a.tool_name)}</span>
+                  </div>
+
+                  {summary && (
+                    <div className="approval-toast-target-summary">
+                      {summary}
+                    </div>
+                  )}
+
+                  <div className="approval-toast-prompt-text">
+                    The assistant requests permission to execute this operation on your laptop.
+                  </div>
+                </div>
+
+                <div className="approval-toast-actions-row">
+                  <button
+                    className="btn-toast-reject"
+                    onClick={() => handleApproval(a, false)}
+                    disabled={isExecuting}
+                  >
+                    <X size={14} />
+                    <span>{isExecuting && approvalDecisionType === 'reject' ? 'Rejecting...' : 'Reject'}</span>
+                  </button>
+                  <button
+                    className="btn-toast-accept"
+                    onClick={() => handleApproval(a, true)}
+                    disabled={isExecuting}
+                  >
+                    {isExecuting && approvalDecisionType === 'approve' ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Check size={14} />
+                    )}
+                    <span>{isExecuting && approvalDecisionType === 'approve' ? 'Executing...' : 'Accept & Run'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* 1. Left Collapsible Sidebar */}
       <aside className={`app-sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
         <div className="sidebar-header">
@@ -1017,6 +1216,17 @@ export default function App() {
           </div>
 
           <div className="cockpit-header-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {pendingApprovals.length > 0 && (
+              <button
+                className="btn-header-approval-pill"
+                onClick={() => setApprovalPopupDismissed(false)}
+                title="Click to review pending authorization requests"
+              >
+                <ShieldAlert size={13} />
+                <span>{pendingApprovals.length} Approval{pendingApprovals.length > 1 ? 's' : ''} Pending</span>
+              </button>
+            )}
+
             <button
               className={`btn-auto-speak-toggle ${autoSpeakEnabled ? 'active' : ''}`}
               onClick={toggleAutoSpeak}
@@ -1142,35 +1352,52 @@ export default function App() {
                 )}
 
                 {/* In-Chat Action Approvals */}
-                {pendingApprovals.map((a) => (
-                  <div key={a.id} className="approval-card">
-                    <div className="approval-header">
-                      <div className="approval-title">
-                        <ShieldAlert size={16} />
-                        <span>Action Approval Required: {a.tool_name}</span>
+                {pendingApprovals.map((a) => {
+                  const { summary } = parseApprovalDetails(a);
+                  const isExecuting = executingApprovalId === a.id;
+                  return (
+                    <div key={a.id} className="approval-card">
+                      <div className="approval-header">
+                        <div className="approval-title">
+                          <ShieldAlert size={16} />
+                          <span>Action Approval Required: {formatToolLabel(a.tool_name)}</span>
+                        </div>
+                        <span className={`risk-pill risk-${a.risk === 'critical' ? 'critical' : 'high'}`}>
+                          {a.risk === 'critical' ? 'CRITICAL RISK' : 'CONFIRMATION'}
+                        </span>
                       </div>
-                      <span className={`risk-pill risk-${a.risk_level || 'high'}`}>
-                        {a.risk_level || 'HIGH RISK'}
-                      </span>
+                      <div className="approval-desc">
+                        The assistant requires your permission to run this desktop or terminal operation on your laptop.
+                      </div>
+                      {summary && (
+                        <pre className="approval-params">
+                          {summary}
+                        </pre>
+                      )}
+                      <div className="approval-actions">
+                        <button
+                          className="btn-deny"
+                          onClick={() => handleApproval(a, false)}
+                          disabled={isExecuting}
+                        >
+                          <X size={14} /> {isExecuting && approvalDecisionType === 'reject' ? 'Rejecting...' : 'Reject'}
+                        </button>
+                        <button
+                          className="btn-approve"
+                          onClick={() => handleApproval(a, true)}
+                          disabled={isExecuting}
+                        >
+                          {isExecuting && approvalDecisionType === 'approve' ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Check size={14} />
+                          )}
+                          <span>{isExecuting && approvalDecisionType === 'approve' ? 'Executing...' : 'Accept & Run'}</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="approval-desc">
-                      The assistant requires your permission to run this desktop or terminal operation.
-                    </div>
-                    {a.params && (
-                      <pre className="approval-params">
-                        {typeof a.params === 'string' ? a.params : JSON.stringify(a.params, null, 2)}
-                      </pre>
-                    )}
-                    <div className="approval-actions">
-                      <button className="btn-approve" onClick={() => handleApproval(a.id, true)}>
-                        <Check size={14} /> Approve Action
-                      </button>
-                      <button className="btn-deny" onClick={() => handleApproval(a.id, false)}>
-                        <X size={14} /> Deny
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* Thinking Pulse */}
                 {isGenerating && (
