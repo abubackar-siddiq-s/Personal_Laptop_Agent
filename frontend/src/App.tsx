@@ -288,8 +288,8 @@ export default function App() {
   const [isReady, setIsReady] = useState<boolean>(false);
   const [connectingMsg, setConnectingMsg] = useState<string>('Initializing local ThinkPad engine…');
 
-  // Cockpit Navigation Tab: 'laptop' | 'chat' | 'automations' | 'jarvis' | 'browser' | 'files' | 'profile' | 'keys'
-  const [activeTab, setActiveTab] = useState<'laptop' | 'chat' | 'automations' | 'jarvis' | 'browser' | 'files' | 'profile' | 'keys'>('laptop');
+  // Cockpit Navigation Tab: 'chat' | 'automations' | 'jarvis' | 'browser' | 'files' | 'profile' | 'keys'
+  const [activeTab, setActiveTab] = useState<'chat' | 'automations' | 'jarvis' | 'browser' | 'files' | 'profile' | 'keys'>('chat');
 
   // --- OpenJarvis Intelligence & Continuous Learning States ---
   const [jarvisData, setJarvisData] = useState<any>(null);
@@ -337,18 +337,6 @@ export default function App() {
   const [newKeyName, setNewKeyName] = useState<string>('');
   const [newKeyVal, setNewKeyVal] = useState<string>('');
 
-  // --- Laptop Live Control Cockpit States ---
-  const [desktopStatus, setDesktopStatus] = useState<any>(null);
-  const [desktopWindows, setDesktopWindows] = useState<any[]>([]);
-  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
-  const [ocrText, setOcrText] = useState<string | null>(null);
-  const [desktopLoading, setDesktopLoading] = useState<boolean>(false);
-  const [isLiveStreaming, setIsLiveStreaming] = useState<boolean>(false);
-  const [laptopLayout, setLaptopLayout] = useState<'stacked' | 'split'>('stacked');
-  const [remoteTypeText, setRemoteTypeText] = useState<string>('');
-  const [clickFeedback, setClickFeedback] = useState<string | null>(null);
-  const [lastClickPos, setLastClickPos] = useState<{ x: number; y: number } | null>(null);
-
   // Browser Workspace
   const [browserUrlInput, setBrowserUrlInput] = useState<string>('https://abubackar.vercel.app');
   const [browserFeedback, setBrowserFeedback] = useState<string | null>(null);
@@ -366,16 +354,11 @@ export default function App() {
   const [newMemoryInput, setNewMemoryInput] = useState<string>('');
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
-  const laptopChatBottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const laptopTextareaRef = useRef<HTMLTextAreaElement>(null);
-  const screenImageRef = useRef<HTMLImageElement>(null);
-  const streamIntervalRef = useRef<any>(null);
 
   // Auto-scroll chat to bottom
   const scrollToBottom = () => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-    laptopChatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -387,10 +370,6 @@ export default function App() {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 180)}px`;
-    }
-    if (laptopTextareaRef.current) {
-      laptopTextareaRef.current.style.height = 'auto';
-      laptopTextareaRef.current.style.height = `${Math.min(laptopTextareaRef.current.scrollHeight, 140)}px`;
     }
   }, [inputText]);
 
@@ -523,9 +502,6 @@ export default function App() {
         setPendingApprovals(appvs.filter((a: any) => a.status === 'pending'));
       }
 
-      // Preload desktop status and capture first screenshot
-      refreshDesktopData();
-      handleCaptureDesktopScreenshot(true);
       loadMemoriesData();
       loadJarvisTelemetry();
     } catch (_) {}
@@ -563,170 +539,7 @@ export default function App() {
     }
   }
 
-  // 3. Desktop Telemetry & Live Streaming
-  async function refreshDesktopData() {
-    try {
-      const stat = await req('/desktop/status').catch(() => null);
-      if (stat) setDesktopStatus(stat);
-
-      const wins = await req('/desktop/windows?limit=30').catch(() => []);
-      if (Array.isArray(wins)) setDesktopWindows(wins);
-    } catch (_) {}
-  }
-
-  // Capture Desktop Screenshot
-  async function handleCaptureDesktopScreenshot(silent: boolean = false) {
-    try {
-      if (!silent) setDesktopLoading(true);
-      const res = await req('/desktop/screenshot', {
-        method: 'POST',
-        body: JSON.stringify({ target: 'desktop' }),
-      });
-      if (res?.path) {
-        const url = `${API}/desktop/screenshot/view?path=${encodeURIComponent(res.path)}&t=${Date.now()}`;
-        setScreenshotUrl(url);
-      }
-    } catch (e: any) {
-      if (!silent) alert(`Capture failed: ${e.message}`);
-    } finally {
-      if (!silent) setDesktopLoading(false);
-    }
-  }
-
-  // Toggle Live Auto-Refresh Stream (2s)
-  useEffect(() => {
-    if (isLiveStreaming && activeTab === 'laptop') {
-      streamIntervalRef.current = setInterval(() => {
-        handleCaptureDesktopScreenshot(true);
-        refreshDesktopData();
-      }, 2000);
-    } else {
-      if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
-    }
-
-    return () => {
-      if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
-    };
-  }, [isLiveStreaming, activeTab]);
-
-  // Click Directly on Live Laptop Screen
-  async function handleScreenImageClick(e: React.MouseEvent<HTMLImageElement>) {
-    if (!screenImageRef.current) return;
-    const img = screenImageRef.current;
-    const rect = img.getBoundingClientRect();
-
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
-
-    // Use reported native resolution or fallback to ThinkPad standard
-    const nativeW = desktopStatus?.screen?.width || 1366;
-    const nativeH = desktopStatus?.screen?.height || 768;
-
-    const realX = Math.round((clickX / rect.width) * nativeW);
-    const realY = Math.round((clickY / rect.height) * nativeH);
-
-    setLastClickPos({ x: clickX, y: clickY });
-    setClickFeedback(`Clicking (${realX}, ${realY})…`);
-
-    try {
-      await req('/desktop/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          action_type: 'click',
-          params: { x: realX, y: realY, button: 'left', clicks: 1 },
-        }),
-      });
-      setClickFeedback(`Clicked (${realX}, ${realY})`);
-      setTimeout(() => setClickFeedback(null), 2500);
-
-      // Refresh screen after 400ms to show effect
-      setTimeout(() => handleCaptureDesktopScreenshot(true), 400);
-    } catch (err: any) {
-      setClickFeedback(`Click failed: ${err.message}`);
-      setTimeout(() => setClickFeedback(null), 3000);
-    }
-  }
-
-  // Remote Hotkey Execution
-  async function handleSendHotkey(key: string, modifiers?: string[]) {
-    try {
-      setClickFeedback(`Sending ${modifiers?.join('+') || ''} ${key}…`);
-      await req('/desktop/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          action_type: 'press',
-          params: { key, modifiers },
-        }),
-      });
-      setClickFeedback(`Sent ${key}`);
-      setTimeout(() => setClickFeedback(null), 2000);
-      setTimeout(() => handleCaptureDesktopScreenshot(true), 500);
-    } catch (err: any) {
-      setClickFeedback(`Key error: ${err.message}`);
-      setTimeout(() => setClickFeedback(null), 2500);
-    }
-  }
-
-  // Remote Type Text into Active Window
-  async function handleSendTypeText() {
-    if (!remoteTypeText.trim()) return;
-    const text = remoteTypeText;
-    setRemoteTypeText('');
-    try {
-      setClickFeedback(`Typing into active window…`);
-      await req('/desktop/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          action_type: 'type',
-          params: { text, press_enter: true },
-        }),
-      });
-      setClickFeedback(`Typed: "${text.slice(0, 20)}…"`);
-      setTimeout(() => setClickFeedback(null), 2500);
-      setTimeout(() => handleCaptureDesktopScreenshot(true), 600);
-    } catch (err: any) {
-      setClickFeedback(`Type error: ${err.message}`);
-    }
-  }
-
-  // Remote Scroll
-  async function handleSendScroll(direction: 'up' | 'down') {
-    try {
-      await req('/desktop/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          action_type: 'scroll',
-          params: { clicks: 3, direction },
-        }),
-      });
-      setTimeout(() => handleCaptureDesktopScreenshot(true), 400);
-    } catch (_) {}
-  }
-
-  // Remote App Launch
-  async function handleLaunchApp(appName: string) {
-    try {
-      setClickFeedback(`Launching ${appName}…`);
-      await req('/desktop/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          action_type: 'launch',
-          params: { app: appName },
-        }),
-      });
-      setClickFeedback(`Launched ${appName}`);
-      setTimeout(() => setClickFeedback(null), 2500);
-      setTimeout(() => {
-        refreshDesktopData();
-        handleCaptureDesktopScreenshot(true);
-      }, 1200);
-    } catch (err: any) {
-      alert(`Launch error: ${err.message}`);
-    }
-  }
-
-
-  // Play speech with Microsoft Edge Neural TTS (supports native Tamil & English)
+  // 3. Voice & Speech Methods (Microsoft Edge Neural TTS with native Tamil & English)
   async function handleSpeakText(text: string, msgIdx: number | null = null) {
     if (!text || !text.trim()) return;
 
@@ -801,40 +614,6 @@ export default function App() {
     localStorage.setItem('laptop_ai_tts_speed', s);
   }
 
-  // Screen OCR Reader
-  async function handleRunOCR() {
-    try {
-      setDesktopLoading(true);
-      const res = await req('/vision/ocr', {
-        method: 'POST',
-        body: JSON.stringify({ max_words: 150 }),
-      });
-      if (res?.text) {
-        setOcrText(res.text);
-      } else {
-        setOcrText('No clear text recognized on screen.');
-      }
-    } catch (e: any) {
-      setOcrText(`OCR Error: ${e.message}`);
-    } finally {
-      setDesktopLoading(false);
-    }
-  }
-
-  // Focus Window
-  async function handleFocusWindow(hwnd: number, title?: string) {
-    try {
-      await req('/desktop/windows/focus', {
-        method: 'POST',
-        body: JSON.stringify({ hwnd, title: title || '' }),
-      });
-      refreshDesktopData();
-      setTimeout(() => handleCaptureDesktopScreenshot(true), 500);
-    } catch (e: any) {
-      alert(`Failed to focus window: ${e.message}`);
-    }
-  }
-
   // Launch Desktop Browser
   async function handleLaunchDesktopBrowser(customUrl?: string) {
     const target = (customUrl || browserUrlInput || '').trim();
@@ -848,10 +627,6 @@ export default function App() {
       });
       setBrowserFeedback(res.message || `Launched ${target} in your default desktop browser.`);
       setTimeout(() => setBrowserFeedback(null), 6000);
-      setTimeout(() => {
-        refreshDesktopData();
-        handleCaptureDesktopScreenshot(true);
-      }, 1500);
     } catch (e: any) {
       setBrowserFeedback(`Error: ${e.message}`);
     } finally {
@@ -937,7 +712,7 @@ export default function App() {
     setMessages([]);
     setInputText('');
     textareaRef.current?.focus();
-    laptopTextareaRef.current?.focus();
+    
   }
 
   async function deleteConversation(e: React.MouseEvent, id: number) {
@@ -951,14 +726,14 @@ export default function App() {
     } catch (_) {}
   }
 
-  // Handle Send Message (Unifies Chat & Laptop Instruction View)
+  // Handle Send Message
   async function handleSend() {
     const text = inputText.trim();
     if (!text || isGenerating) return;
 
     setInputText('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
-    if (laptopTextareaRef.current) laptopTextareaRef.current.style.height = 'auto';
+    
 
     setMessages((prev) => [...prev, { role: 'user', content: text }]);
     setIsGenerating(true);
@@ -987,12 +762,6 @@ export default function App() {
       if (autoSpeakEnabled && res.reply) {
         handleSpeakText(res.reply, messages.length + 1);
       }
-
-      // Automatically refresh the desktop view after agent finishes work
-      setTimeout(() => {
-        refreshDesktopData();
-        handleCaptureDesktopScreenshot(true);
-      }, 800);
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
@@ -1019,11 +788,6 @@ export default function App() {
         const msgs = await req(`/conversations/${cid}/messages`).catch(() => []);
         if (Array.isArray(msgs)) setMessages(msgs);
       }
-      // Refresh screen to see executed approved action
-      setTimeout(() => {
-        refreshDesktopData();
-        handleCaptureDesktopScreenshot(true);
-      }, 1000);
     } catch (_) {}
   }
 
@@ -1085,8 +849,6 @@ export default function App() {
 
   const activeConv = conversations.find((c) => c.id === cid);
   const chatTitle = activeConv ? activeConv.title : 'New Chat';
-  const activeWinTitle = desktopStatus?.active_window?.title || 'Desktop / Active Window';
-  const activeWinProcess = desktopStatus?.active_window?.process_name || 'explorer.exe';
 
   return (
     <div className="app-shell">
@@ -1187,23 +949,11 @@ export default function App() {
             {/* All-Access Cockpit Switcher Tabs */}
             <div className="cockpit-nav-pills">
               <button
-                className={`cockpit-tab-pill ${activeTab === 'laptop' ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveTab('laptop');
-                  refreshDesktopData();
-                  handleCaptureDesktopScreenshot(true);
-                }}
-              >
-                <Monitor size={14} />
-                <span>Laptop Live & Control</span>
-              </button>
-
-              <button
                 className={`cockpit-tab-pill ${activeTab === 'chat' ? 'active' : ''}`}
                 onClick={() => setActiveTab('chat')}
               >
                 <Sparkles size={14} />
-                <span>Chat Only</span>
+                <span>Chat</span>
               </button>
 
               <button
@@ -1288,314 +1038,6 @@ export default function App() {
             </button>
           </div>
         </header>
-
-        {/* ---------------- VIEW 1: LAPTOP LIVE & CONTROL (PRIMARY WORKSPACE) ---------------- */}
-        {activeTab === 'laptop' && (
-          <div className={`laptop-cockpit-container ${laptopLayout === 'split' ? 'split-layout' : 'stacked-layout'}`}>
-            {/* Top / Left: Laptop Screen Viewport & Remote Control Deck */}
-            <div className="laptop-screen-pane">
-              {/* Active Window Live Status Bar */}
-              <div className="laptop-active-window-bar">
-                <div className="window-info-cluster">
-                  <span className="live-pulse-dot" />
-                  <span className="window-badge-process">{activeWinProcess}</span>
-                  <span className="window-active-title" title={activeWinTitle}>
-                    {activeWinTitle}
-                  </span>
-                  <span className="window-pid-tag">PID: {desktopStatus?.active_window?.pid || '—'}</span>
-                </div>
-
-                <div className="laptop-stream-controls">
-                  <button
-                    className={`btn-pill-stream ${isLiveStreaming ? 'live' : ''}`}
-                    onClick={() => setIsLiveStreaming(!isLiveStreaming)}
-                    title={isLiveStreaming ? 'Pause Auto-Refresh' : 'Enable 2s Live Auto-Refresh'}
-                  >
-                    {isLiveStreaming ? <Pause size={12} /> : <Play size={12} />}
-                    <span>{isLiveStreaming ? 'Live Stream (2s)' : 'Auto-Refresh Off'}</span>
-                  </button>
-
-                  <button
-                    className="btn-icon-subtle"
-                    onClick={() => {
-                      refreshDesktopData();
-                      handleCaptureDesktopScreenshot(false);
-                    }}
-                    title="Snap Desktop Screenshot"
-                  >
-                    <Camera size={14} />
-                  </button>
-
-                  <button
-                    className="btn-icon-subtle"
-                    onClick={handleRunOCR}
-                    title="Read On-Screen Text (OCR)"
-                  >
-                    <Eye size={14} />
-                  </button>
-
-                  <button
-                    className="btn-icon-subtle"
-                    onClick={() => setLaptopLayout(laptopLayout === 'stacked' ? 'split' : 'stacked')}
-                    title={laptopLayout === 'stacked' ? 'Switch to Side-by-Side Split View' : 'Switch to Stacked View'}
-                  >
-                    <SplitSquareVertical size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Interactive Screen Display Canvas */}
-              <div className="interactive-screen-canvas">
-                {screenshotUrl ? (
-                  <div className="screen-image-wrapper">
-                    <img
-                      ref={screenImageRef}
-                      src={screenshotUrl}
-                      alt="Live Desktop View"
-                      className="live-screen-image"
-                      onClick={handleScreenImageClick}
-                      title="Click anywhere to send real mouse click to your laptop"
-                    />
-                    {lastClickPos && (
-                      <div
-                        className="click-ripple"
-                        style={{ left: lastClickPos.x, top: lastClickPos.y }}
-                      />
-                    )}
-                    {clickFeedback && (
-                      <div className="click-feedback-toast">
-                        <MousePointer size={12} />
-                        <span>{clickFeedback}</span>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="empty-panel-prompt" style={{ minHeight: 280 }}>
-                    <Monitor size={42} style={{ opacity: 0.3, marginBottom: 12 }} />
-                    <div>Loading live ThinkPad screen view…</div>
-                    <button
-                      className="btn-primary"
-                      style={{ marginTop: 12 }}
-                      onClick={() => handleCaptureDesktopScreenshot(false)}
-                    >
-                      Capture Screen Now
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Direct Laptop Remote Action Deck */}
-              <div className="laptop-control-deck">
-                {/* Type into Active App */}
-                <div className="control-deck-row">
-                  <div className="deck-type-input-wrap">
-                    <input
-                      className="deck-type-input"
-                      placeholder="Type text directly into active window & press Enter…"
-                      value={remoteTypeText}
-                      onChange={(e) => setRemoteTypeText(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSendTypeText()}
-                    />
-                    <button className="btn-deck-type" onClick={handleSendTypeText}>
-                      <CornerDownLeft size={13} />
-                      <span>Type</span>
-                    </button>
-                  </div>
-
-                  <div className="deck-scroll-group">
-                    <button className="btn-deck-key" onClick={() => handleSendScroll('up')} title="Scroll Up">
-                      <ChevronUp size={13} /> <span>Scroll Up</span>
-                    </button>
-                    <button className="btn-deck-key" onClick={() => handleSendScroll('down')} title="Scroll Down">
-                      <ChevronDown size={13} /> <span>Scroll Down</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Hotkeys & Shortcuts */}
-                <div className="control-deck-row" style={{ marginTop: 8 }}>
-                  <div className="deck-keys-list">
-                    <span className="deck-keys-label">Hotkeys:</span>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('enter')}>↵ Enter</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('escape')}>⎋ Esc</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('tab')}>⇥ Tab</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('space')}>␣ Space</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('s', ['ctrl'])}>Ctrl+S</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('c', ['ctrl'])}>Ctrl+C</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('v', ['ctrl'])}>Ctrl+V</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('tab', ['alt'])}>Alt+Tab</button>
-                    <button className="btn-deck-key" onClick={() => handleSendHotkey('win')}>Win</button>
-                  </div>
-
-                  <div className="deck-launch-list">
-                    <span className="deck-keys-label">Launch:</span>
-                    <button className="btn-deck-app" onClick={() => handleLaunchApp('chrome')}>Chrome</button>
-                    <button className="btn-deck-app" onClick={() => handleLaunchApp('notepad')}>Notepad</button>
-                    <button className="btn-deck-app" onClick={() => handleLaunchApp('terminal')}>Terminal</button>
-                    <button className="btn-deck-app" onClick={() => handleLaunchApp('code')}>VS Code</button>
-                    <button className="btn-deck-app" onClick={() => handleLaunchApp('explorer')}>Explorer</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom / Right: Dedicated Chat Console Under Laptop View */}
-            <div className="laptop-chat-pane">
-              {/* Target Window Context Banner */}
-              <div className="laptop-chat-context-banner">
-                <div className="context-banner-left">
-                  <Sparkles size={13} color="#818cf8" />
-                  <span>Instruct AI about active window:</span>
-                  <strong className="context-window-name">{activeWinTitle}</strong>
-                </div>
-                <div className="context-quick-actions">
-                  <button
-                    className="btn-context-chip"
-                    onClick={() => {
-                      setInputText(`What is currently visible on this active window "${activeWinTitle}"? Analyze and summarize.`);
-                      laptopTextareaRef.current?.focus();
-                    }}
-                  >
-                    👁️ What's on screen?
-                  </button>
-                  <button
-                    className="btn-context-chip"
-                    onClick={() => {
-                      setInputText(`Read all text visible on this window using OCR.`);
-                      laptopTextareaRef.current?.focus();
-                    }}
-                  >
-                    📝 Read Text (OCR)
-                  </button>
-                  <button
-                    className="btn-context-chip"
-                    onClick={() => {
-                      setInputText(`Inspect accessible UI elements and interactive controls on this window.`);
-                      laptopTextareaRef.current?.focus();
-                    }}
-                  >
-                    🎯 Inspect UI Controls
-                  </button>
-                  <button
-                    className="btn-context-chip"
-                    onClick={() => {
-                      setInputText(`Open https://abubackar.vercel.app in my desktop browser.`);
-                      laptopTextareaRef.current?.focus();
-                    }}
-                  >
-                    🚀 Open Portfolio
-                  </button>
-                </div>
-              </div>
-
-              {/* Chat Stream Messages under Laptop View */}
-              <div className="laptop-chat-stream">
-                <div className="chat-inner">
-                  {messages.length === 0 ? (
-                    <div className="laptop-chat-empty">
-                      <Sparkles size={24} style={{ opacity: 0.4, marginBottom: 8 }} />
-                      <div style={{ fontWeight: 600, color: '#fff', fontSize: 13 }}>
-                        Ready to automate tasks on your laptop
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4, maxWidth: 500 }}>
-                        Give instructions in plain English (e.g. <em>"click on search bar"</em>, <em>"open notepad and write hello"</em>, <em>"scroll down"</em>, <em>"summarize this page"</em>).
-                      </div>
-                    </div>
-                  ) : (
-                    messages.map((m, idx) => (
-                      <div
-                        key={idx}
-                        className={`message-row ${m.role === 'user' ? 'message-user' : 'message-assistant'}`}
-                      >
-                        {m.role === 'assistant' && (
-                          <div className="assistant-avatar">
-                            <Sparkles size={15} />
-                          </div>
-                        )}
-                        <div className={m.role === 'user' ? 'user-bubble' : 'assistant-content'}>
-                          {m.role === 'user' ? m.content : renderMarkdown(m.content)}
-                        </div>
-                      </div>
-                    ))
-                  )}
-
-                  {/* In-Chat Action Approvals */}
-                  {pendingApprovals.map((a) => (
-                    <div key={a.id} className="approval-card">
-                      <div className="approval-header">
-                        <div className="approval-title">
-                          <ShieldAlert size={16} />
-                          <span>Action Approval Required: {a.tool_name}</span>
-                        </div>
-                        <span className={`risk-pill risk-${a.risk_level || 'high'}`}>
-                          {a.risk_level || 'HIGH RISK'}
-                        </span>
-                      </div>
-                      <div className="approval-desc">
-                        The assistant requires your permission to run this desktop or terminal operation on your laptop.
-                      </div>
-                      {a.params && (
-                        <pre className="approval-params">
-                          {typeof a.params === 'string' ? a.params : JSON.stringify(a.params, null, 2)}
-                        </pre>
-                      )}
-                      <div className="approval-actions">
-                        <button className="btn-approve" onClick={() => handleApproval(a.id, true)}>
-                          <Check size={14} /> Approve Action
-                        </button>
-                        <button className="btn-deny" onClick={() => handleApproval(a.id, false)}>
-                          <X size={14} /> Deny
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Thinking Indicator */}
-                  {isGenerating && (
-                    <div className="message-row message-assistant">
-                      <div className="assistant-avatar">
-                        <Sparkles size={15} />
-                      </div>
-                      <div className="thinking-row">
-                        <div className="pulsing-dots">
-                          <span />
-                          <span />
-                          <span />
-                        </div>
-                        <span>Executing desktop actions & coordinating tools…</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div ref={laptopChatBottomRef} />
-                </div>
-              </div>
-
-              {/* Chat Composer Fixed Under Laptop View */}
-              <div className="laptop-composer-bar">
-                <div className="composer-box">
-                  <textarea
-                    ref={laptopTextareaRef}
-                    rows={1}
-                    className="composer-textarea"
-                    placeholder={`Give instruction about "${activeWinProcess}" (e.g. 'click on search', 'scroll down', 'type hello')…`}
-                    value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                  />
-                  <button
-                    className="btn-send"
-                    disabled={!inputText.trim() || isGenerating}
-                    onClick={handleSend}
-                    title="Send instruction to laptop agent (Enter)"
-                  >
-                    <ArrowUp size={18} strokeWidth={2.5} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* ---------------- VIEW 2: CHAT ONLY (FULL SCREEN CONVERSATION) ---------------- */}
         {activeTab === 'chat' && (
@@ -1743,14 +1185,7 @@ export default function App() {
             {/* Bottom Fixed Composer */}
             <div className="chat-composer-container">
               <div className="composer-quick-chips">
-                <button
-                  className="quick-chip"
-                  onClick={() => {
-                    setActiveTab('laptop');
-                  }}
-                >
-                  💻 Switch to Laptop View
-                </button>
+                
                 <button
                   className="quick-chip"
                   onClick={() => {
@@ -1982,9 +1417,9 @@ export default function App() {
                 <button
                   className="btn-primary"
                   onClick={() => {
-                    setActiveTab('laptop');
+                    setActiveTab('chat');
                     setInputText('Summarize my resume and list my key projects and technical skills in a clean table.');
-                    laptopTextareaRef.current?.focus();
+                    textareaRef.current?.focus();
                   }}
                 >
                   <Sparkles size={14} />
@@ -2036,9 +1471,9 @@ export default function App() {
                                 <button
                                   className="btn-table-action"
                                   onClick={() => {
-                                    setActiveTab('laptop');
+                                    setActiveTab('chat');
                                     setInputText(`Extract and summarize the document at "${f.path}"`);
-                                    laptopTextareaRef.current?.focus();
+                                    textareaRef.current?.focus();
                                   }}
                                 >
                                   <Sparkles size={12} />
