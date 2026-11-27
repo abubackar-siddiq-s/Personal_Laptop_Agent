@@ -14,6 +14,7 @@ from app.assistant import register_assistant_tools, assistant_engine
 from app.core.jarvis_learning import jarvis_learning
 from app.core.jarvis_codeact import register_codeact_tools
 from app.automation import init_automation_tables, seed_templates, automation_scheduler, api_v1_router
+from app.tts import tts_router, register_tts_tools
 from app.api.routes import r
 
 app = FastAPI(title="LAPTOP AI API", version="0.5.0")
@@ -32,6 +33,7 @@ app.add_middleware(
 )
 app.include_router(r, prefix="/api")
 app.include_router(api_v1_router, prefix="/api")
+app.include_router(tts_router, prefix="/api")
 
 
 @app.on_event("startup")
@@ -56,6 +58,7 @@ async def start():
     register_assistant_tools()
     jarvis_learning.init_db()
     register_codeact_tools()
+    register_tts_tools()
     init_automation_tables()
     seed_templates()
     automation_scheduler.start()

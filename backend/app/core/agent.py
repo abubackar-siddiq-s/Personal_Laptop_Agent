@@ -154,6 +154,7 @@ class AgentEngine:
         conversation_history: list[dict] | None = None,
         conversation_id: int | None = None,
         checkpoint_executions: list[ToolExecutionRecord] | None = None,
+        on_event: Callable[[dict], Any] | None = None,
     ) -> AgentResult:
         """
         Run the structured agent loop with preflight token budgeting,
@@ -588,11 +589,36 @@ class AgentEngine:
                 messages.append(turn_res.raw_message)
 
             for tc in turn_res.tool_calls:
+                if on_event:
+                    try:
+                        ev = on_event({"event": "tool_start", "tool_name": tc.name, "arguments": tc.args})
+                        if asyncio.iscoroutine(ev):
+                            await ev
+                    except Exception:
+                        pass
+
                 tool_result, record = await self._execute_tool_call(
                     tc, conversation_id=conversation_id, existing_executions=executions
                 )
                 if record not in executions:
                     executions.append(record)
+
+                if on_event:
+                    try:
+                        clean_res = record.result if not isinstance(record.result, (bytes, bytearray)) else "<binary>"
+                        ev = on_event({
+                            "event": "tool_end",
+                            "tool_name": record.tool_name,
+                            "arguments": record.arguments,
+                            "success": record.success,
+                            "error": record.error,
+                            "result": clean_res,
+                            "approval_id": record.approval_id,
+                        })
+                        if asyncio.iscoroutine(ev):
+                            await ev
+                    except Exception:
+                        pass
 
                 content_str = sanitize_tool_result_for_llm(tool_result, max_chars=max_tool_chars)
 
@@ -672,11 +698,36 @@ class AgentEngine:
                 contents.append(turn_res.raw_message)
 
             for tc in turn_res.tool_calls:
+                if on_event:
+                    try:
+                        ev = on_event({"event": "tool_start", "tool_name": tc.name, "arguments": tc.args})
+                        if asyncio.iscoroutine(ev):
+                            await ev
+                    except Exception:
+                        pass
+
                 tool_result, record = await self._execute_tool_call(
                     tc, conversation_id=conversation_id, existing_executions=executions
                 )
                 if record not in executions:
                     executions.append(record)
+
+                if on_event:
+                    try:
+                        clean_res = record.result if not isinstance(record.result, (bytes, bytearray)) else "<binary>"
+                        ev = on_event({
+                            "event": "tool_end",
+                            "tool_name": record.tool_name,
+                            "arguments": record.arguments,
+                            "success": record.success,
+                            "error": record.error,
+                            "result": clean_res,
+                            "approval_id": record.approval_id,
+                        })
+                        if asyncio.iscoroutine(ev):
+                            await ev
+                    except Exception:
+                        pass
 
                 if isinstance(tool_result, dict):
                     cleaned_gemini_result = dict(tool_result)

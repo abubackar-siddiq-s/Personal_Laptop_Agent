@@ -6,7 +6,7 @@ import re
 from fastapi import APIRouter, HTTPException, Query, Request, Depends, Response
 
 logger = logging.getLogger("laptop_ai.api")
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from dotenv import set_key
 from app.core.config import BASE, settings
@@ -140,7 +140,7 @@ class SetupTicketReq(BaseModel):
 
 
 @r.post("/auth/setup")
-def setup_session(req: SetupTicketReq, request: Request, response: Response):
+def setup_session(request: Request, response: Response, req: Optional[SetupTicketReq] = None):
     """
     Exchange a valid single-use setup ticket for a persistent 30-day session token,
     or auto-provision a session for trusted local loopback client when ticket is 'local' or empty.
@@ -148,8 +148,9 @@ def setup_session(req: SetupTicketReq, request: Request, response: Response):
     """
     from app.core.security import consume_setup_ticket, create_session_token
     # If a specific external ticket is supplied, enforce strict single-use validation
-    if req.setup_ticket and req.setup_ticket.strip().lower() not in ("", "local", "auto"):
-        if not consume_setup_ticket(req.setup_ticket):
+    ticket = (req.setup_ticket if req else "") or ""
+    if ticket and ticket.strip().lower() not in ("", "local", "auto"):
+        if not consume_setup_ticket(ticket):
             raise HTTPException(
                 401,
                 "Setup Security Violation: Invalid, expired, or already used setup ticket.",
@@ -734,6 +735,17 @@ async def chat(b: Chat):
     # Automatic non-blocking conversation summarization check
     asyncio.create_task(maybe_summarize_conversation(cid, provider=prov_used, model=mod_used))
 
+    tool_execs = []
+    for tx in agent_res.tool_executions:
+        tool_execs.append({
+            "tool_name": tx.tool_name,
+            "arguments": tx.arguments,
+            "success": tx.success,
+            "result": tx.result if not isinstance(tx.result, (bytes, bytearray)) else "<binary data>",
+            "error": tx.error,
+            "approval_id": tx.approval_id,
+        })
+
     return {
         "conversation_id": cid,
         "reply": clean_answer,
@@ -741,7 +753,96 @@ async def chat(b: Chat):
         "model_used": mod_used,
         "fallback_occurred": fb_occ,
         "fallback_from": fb_from,
+        "tool_executions": tool_execs,
     }
+
+
+@r.post("/chat/stream")
+async def chat_stream(b: Chat):
+    if is_emergency_stopped():
+        async def emergency_gen():
+            yield f"data: {json.dumps({'event': 'error', 'reply': '⚠️ Execution Blocked: Global Emergency Stop is engaged.'})}\n\n"
+        return StreamingResponse(emergency_gen(), media_type="text/event-stream")
+
+    is_new = b.conversation_id is None
+    with conn() as db:
+        cid = b.conversation_id
+        if cid is None:
+            cid = db.execute("INSERT INTO conversations(title) VALUES (?)", (b.message[:50],)).lastrowid
+        db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)", (cid, "user", b.message))
+        rows = db.execute(
+            "SELECT role, content FROM messages WHERE conversation_id=? AND id < (SELECT MAX(id) FROM messages WHERE conversation_id=?) ORDER BY id DESC LIMIT 10",
+            (cid, cid),
+        ).fetchall()
+
+    history = [dict(x) for x in reversed(rows)]
+
+    if is_new:
+        async def _set_title(conv_id: int, msg: str, prov: str, mod: str):
+            try:
+                t = await generate_conversation_title(msg, provider=prov, model=mod)
+                with conn() as d:
+                    d.execute("UPDATE conversations SET title = ? WHERE id = ?", (t, conv_id))
+            except Exception:
+                pass
+        asyncio.create_task(_set_title(cid, b.message, b.provider, b.model))
+
+    async def event_generator():
+        yield f"data: {json.dumps({'event': 'start', 'conversation_id': cid})}\n\n"
+        event_queue = asyncio.Queue()
+
+        async def _on_event(ev: dict):
+            await event_queue.put(ev)
+
+        async def _run_agent():
+            try:
+                res = await agent_engine.run(
+                    provider=b.provider,
+                    model=b.model,
+                    user_message=b.message,
+                    conversation_history=history,
+                    conversation_id=cid,
+                    on_event=_on_event,
+                )
+                await event_queue.put({"__done__": True, "result": res})
+            except Exception as ex:
+                await event_queue.put({"__error__": True, "error": str(ex)})
+
+        asyncio.create_task(_run_agent())
+
+        while True:
+            ev = await event_queue.get()
+            if "__done__" in ev:
+                agent_res = ev["result"]
+                answer = agent_res.reply
+                clean_answer = re.sub(r"\s*\*\(\s*⚡\s*Switched to .*?\)\*\s*$", "", answer, flags=re.DOTALL).strip()
+                with conn() as db:
+                    db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)", (cid, "assistant", clean_answer))
+                asyncio.create_task(maybe_summarize_conversation(cid, provider=agent_res.provider_used, model=agent_res.model_used))
+
+                tool_execs = []
+                for tx in agent_res.tool_executions:
+                    tool_execs.append({
+                        "tool_name": tx.tool_name,
+                        "arguments": tx.arguments,
+                        "success": tx.success,
+                        "result": tx.result if not isinstance(tx.result, (bytes, bytearray)) else "<binary data>",
+                        "error": tx.error,
+                        "approval_id": tx.approval_id,
+                    })
+
+                yield f"data: {json.dumps({'event': 'completion', 'conversation_id': cid, 'reply': clean_answer, 'provider_used': agent_res.provider_used, 'model_used': agent_res.model_used, 'tool_executions': tool_execs})}\n\n"
+                break
+            elif "__error__" in ev:
+                err_msg = f"⚠️ **Execution error:** {ev['error']}"
+                with conn() as db:
+                    db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)", (cid, "assistant", err_msg))
+                yield f"data: {json.dumps({'event': 'error', 'conversation_id': cid, 'reply': err_msg})}\n\n"
+                break
+            else:
+                yield f"data: {json.dumps(ev)}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @r.get("/conversations")
