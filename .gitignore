@@ -49,6 +49,7 @@ playwright-report/
 logs/
 *.tmp
 *.temp
+backend/scratch/
 
 # OS & Editor Files
 .DS_Store

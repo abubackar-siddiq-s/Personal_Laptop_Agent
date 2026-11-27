@@ -231,6 +231,7 @@ class AgentEngine:
                     executions=executions,
                     conversation_id=conversation_id,
                     system_prompt=active_system_prompt,
+                    on_event=on_event,
                 )
             else:
                 res = await self._run_openai_loop(
@@ -241,6 +242,7 @@ class AgentEngine:
                     executions=executions,
                     conversation_id=conversation_id,
                     system_prompt=active_system_prompt,
+                    on_event=on_event,
                 )
             res.provider_used = active_provider
             res.model_used = active_model
@@ -302,6 +304,7 @@ class AgentEngine:
                                 executions=executions,
                                 conversation_id=conversation_id,
                                 system_prompt=active_system_prompt,
+                                on_event=on_event,
                             )
                         else:
                             res = await self._run_openai_loop(
@@ -312,6 +315,7 @@ class AgentEngine:
                                 executions=executions,
                                 conversation_id=conversation_id,
                                 system_prompt=active_system_prompt,
+                                on_event=on_event,
                             )
                         res.provider_used = fb_provider
                         res.model_used = fb_model
@@ -546,6 +550,7 @@ class AgentEngine:
         executions: list[ToolExecutionRecord],
         conversation_id: int | None = None,
         system_prompt: str | None = None,
+        on_event: Callable[[dict], Any] | None = None,
     ) -> AgentResult:
         """Agent loop for OpenAI-compatible providers (Groq, OpenRouter)."""
         messages: list[dict] = []
@@ -659,6 +664,7 @@ class AgentEngine:
         executions: list[ToolExecutionRecord],
         conversation_id: int | None = None,
         system_prompt: str | None = None,
+        on_event: Callable[[dict], Any] | None = None,
     ) -> AgentResult:
         """Agent loop for Google Gemini."""
         contents: list[dict] = []
