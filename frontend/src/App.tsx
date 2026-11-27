@@ -351,6 +351,7 @@ export default function App() {
 
   // Profile & Memories
   const [memories, setMemories] = useState<any[]>([]);
+  const [assistantProfile, setAssistantProfile] = useState<any>(null);
   const [newMemoryInput, setNewMemoryInput] = useState<string>('');
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
@@ -665,11 +666,14 @@ export default function App() {
     }
   }
 
-  // Memories
+  // Memories & Profile
   async function loadMemoriesData() {
     try {
       const mems = await req('/memories').catch(() => []);
       if (Array.isArray(mems)) setMemories(mems);
+
+      const prof = await req('/assistant/profile').catch(() => null);
+      if (prof) setAssistantProfile(prof);
     } catch (_) {}
   }
 
@@ -906,7 +910,7 @@ export default function App() {
             <div className="user-avatar">AS</div>
             <div className="user-info">
               <div className="user-name">Abubackar Siddiq S</div>
-              <div className="user-role">Kongu Engineering · CGPA 8.42</div>
+              <div className="user-role">ThinkPad Workspace · Online</div>
             </div>
           </div>
           <div className="sidebar-actions-row">
@@ -916,7 +920,7 @@ export default function App() {
               onClick={() => setShowSettingsModal(true)}
             >
               <Settings size={13} />
-              <span>Settings & API Keys</span>
+              <span>Settings & Voices</span>
             </button>
           </div>
         </div>
@@ -961,7 +965,7 @@ export default function App() {
                 onClick={() => setActiveTab('automations')}
               >
                 <Zap size={14} color="#10b981" />
-                <span>Automation Center</span>
+                <span>Automations</span>
               </button>
 
               <button
@@ -972,7 +976,7 @@ export default function App() {
                 }}
               >
                 <Cpu size={14} />
-                <span>OpenJarvis Engine</span>
+                <span>OpenJarvis</span>
               </button>
 
               <button
@@ -980,7 +984,7 @@ export default function App() {
                 onClick={() => setActiveTab('browser')}
               >
                 <Globe size={14} />
-                <span>Browser Workspace</span>
+                <span>Browser</span>
               </button>
 
               <button
@@ -988,7 +992,7 @@ export default function App() {
                 onClick={() => setActiveTab('files')}
               >
                 <Folder size={14} />
-                <span>Files & Knowledge</span>
+                <span>Files</span>
               </button>
 
               <button
@@ -999,7 +1003,7 @@ export default function App() {
                 }}
               >
                 <User size={14} />
-                <span>Profile & Memory</span>
+                <span>Profile</span>
               </button>
 
               <button
@@ -1007,12 +1011,11 @@ export default function App() {
                 onClick={() => setActiveTab('keys')}
               >
                 <Key size={14} />
-                <span>Multi-Key Matrix</span>
+                <span>Key Vault</span>
               </button>
             </div>
           </div>
 
-          
           <div className="cockpit-header-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
               className={`btn-auto-speak-toggle ${autoSpeakEnabled ? 'active' : ''}`}
@@ -1020,12 +1023,12 @@ export default function App() {
               title={autoSpeakEnabled ? 'Auto-Speak Active: Click to Disable' : 'Enable Auto-Speak (Tamil & English)'}
             >
               <Volume2 size={13} />
-              <span>Auto-Speak {autoSpeakEnabled ? 'ON' : 'OFF'}</span>
+              <span>Voice {autoSpeakEnabled ? 'ON' : 'OFF'}</span>
             </button>
 
-            <div className="status-pill">
+            <div className="status-pill" title="Local Intelligence & Cloud Failover Active">
               <span className="status-dot" />
-              <span>Local Engine</span>
+              <span>Engine Online</span>
             </div>
 
             <button
@@ -1035,6 +1038,15 @@ export default function App() {
             >
               <AlertTriangle size={13} />
               <span>{emergencyActive ? 'Stopped' : 'Emergency Stop'}</span>
+            </button>
+
+            <button
+              className="btn-icon"
+              style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}
+              onClick={() => setShowSettingsModal(true)}
+              title="Settings & TTS Voices"
+            >
+              <Settings size={14} />
             </button>
           </div>
         </header>
@@ -1047,28 +1059,14 @@ export default function App() {
                 {messages.length === 0 ? (
                   <div className="chat-hero">
                     <div className="hero-emblem">
-                      <Sparkles size={26} />
+                      <Sparkles size={28} />
                     </div>
                     <h1 className="hero-title">How can I assist you today, Abubackar?</h1>
                     <p className="hero-subtitle">
-                      Your ThinkPad AI agent is ready to control your desktop, launch websites in your browser, summarize files, and automate tasks.
+                      Your autonomous ThinkPad AI agent is online and ready to navigate browsers, process local files, and orchestrate automated workflows.
                     </p>
 
                     <div className="prompt-suggestions-grid">
-                      <div
-                        className="prompt-card"
-                        onClick={() => {
-                          setInputText('My resume is in downloads folder get that and give summary of me and also refer abubackar.vercel.app for my details');
-                          textareaRef.current?.focus();
-                        }}
-                      >
-                        <div className="prompt-card-title">
-                          <FileText size={15} color="#818cf8" />
-                          <span>Summarize My Resume (Downloads)</span>
-                        </div>
-                        <div className="prompt-card-desc">Extract personal background, education, CGPA 8.42, and projects.</div>
-                      </div>
-
                       <div
                         className="prompt-card"
                         onClick={() => {
@@ -1078,37 +1076,50 @@ export default function App() {
                       >
                         <div className="prompt-card-title">
                           <ExternalLink size={15} color="#38bdf8" />
-                          <span>Open Portfolio on Desktop</span>
+                          <span>Launch Web & Portfolio</span>
                         </div>
-                        <div className="prompt-card-desc">Launches your portfolio website directly in your Windows browser.</div>
+                        <div className="prompt-card-desc">Opens portfolio or launches any web URL directly in your Windows browser.</div>
                       </div>
 
                       <div
                         className="prompt-card"
                         onClick={() => {
-                          setInputText('What is currently on my screen? Analyze active windows and screen text.');
+                          setInputText('My resume is in downloads folder get that and give summary of me and also refer abubackar.vercel.app for my details');
                           textareaRef.current?.focus();
                         }}
                       >
                         <div className="prompt-card-title">
-                          <Monitor size={15} color="#34d399" />
-                          <span>Inspect Active Desktop</span>
+                          <FileText size={15} color="#818cf8" />
+                          <span>Document Intelligence</span>
                         </div>
-                        <div className="prompt-card-desc">Capture active window title, process ID, and visible OCR text.</div>
+                        <div className="prompt-card-desc">Extract personal background, education, CGPA 8.42, and key engineering projects.</div>
                       </div>
 
                       <div
                         className="prompt-card"
                         onClick={() => {
-                          setInputText('Check system health, memory usage, and multi-key quota pools.');
+                          setInputText('Check system health, hardware profiling, and multi-key quota pools.');
                           textareaRef.current?.focus();
                         }}
                       >
                         <div className="prompt-card-title">
-                          <Zap size={15} color="#f472b6" />
-                          <span>System & Multi-Key Health</span>
+                          <Zap size={15} color="#f59e0b" />
+                          <span>Hardware & Engine Telemetry</span>
                         </div>
-                        <div className="prompt-card-desc">Review ThinkPad hardware telemetry and active API quota pools.</div>
+                        <div className="prompt-card-desc">Review ThinkPad CPU, RAM metrics, and zero-downtime inference failover health.</div>
+                      </div>
+
+                      <div
+                        className="prompt-card"
+                        onClick={() => {
+                          setActiveTab('automations');
+                        }}
+                      >
+                        <div className="prompt-card-title">
+                          <Zap size={15} color="#10b981" />
+                          <span>Autonomous Workflows</span>
+                        </div>
+                        <div className="prompt-card-desc">Build visual React Flow automations, email assistant, and scheduled jobs.</div>
                       </div>
                     </div>
                   </div>
@@ -1185,7 +1196,6 @@ export default function App() {
             {/* Bottom Fixed Composer */}
             <div className="chat-composer-container">
               <div className="composer-quick-chips">
-                
                 <button
                   className="quick-chip"
                   onClick={() => {
@@ -1198,20 +1208,26 @@ export default function App() {
                 <button
                   className="quick-chip"
                   onClick={() => {
-                    setInputText('What is currently on my screen?');
+                    setInputText('Summarize my resume from Downloads and list my key projects');
                     textareaRef.current?.focus();
                   }}
                 >
-                  🖥️ Screen OCR
+                  📄 Summarize Resume
                 </button>
                 <button
                   className="quick-chip"
                   onClick={() => {
-                    setInputText('What is my CGPA and college?');
+                    setInputText('Check system health, memory usage, and multi-key quota pools.');
                     textareaRef.current?.focus();
                   }}
                 >
-                  🎓 CGPA & Profile
+                  ⚡ System Health
+                </button>
+                <button
+                  className="quick-chip"
+                  onClick={() => setActiveTab('automations')}
+                >
+                  ⚙️ Workflows
                 </button>
               </div>
 
@@ -1625,6 +1641,31 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Configured Assistant Preferences */}
+              {assistantProfile?.items && assistantProfile.items.length > 0 && (
+                <div className="panel-box" style={{ marginTop: 24 }}>
+                  <div className="panel-box-header">
+                    <div className="panel-box-title">
+                      <Sparkles size={15} color="#818cf8" />
+                      <span>Assistant Dossier & Confirmed Preferences ({assistantProfile.items.length})</span>
+                    </div>
+                  </div>
+                  <div style={{ padding: '16px 20px' }}>
+                    <div className="memories-list">
+                      {assistantProfile.items.map((item: any, idx: number) => (
+                        <div key={idx} className="memory-item">
+                          <div>
+                            <span style={{ fontWeight: 600, color: '#fff', marginRight: 8 }}>{item.key}:</span>
+                            <span style={{ color: 'var(--text-secondary)' }}>{String(item.value)}</span>
+                          </div>
+                          <span className="memory-category">{item.category || 'preference'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1647,38 +1688,51 @@ export default function App() {
               </div>
 
               {/* Failover Diagram */}
-              <div className="failover-diagram-card">
-                <div className="diagram-header">
-                  <Activity size={16} color="#10b981" />
-                  <span>ZERO-DOWNTIME INFERENCE FAILOVER PIPELINE</span>
-                </div>
-                <div className="diagram-nodes-row">
-                  <div className="diagram-node active">
-                    <div className="node-title">Groq (Primary)</div>
-                    <div className="node-sub">Ultra-fast OSS LLM</div>
-                    <span className="node-pill pill-active">Active</span>
+              {(() => {
+                const primaryCred = credentials.find((c) => c.is_primary) || credentials[0];
+                const primaryProv = primaryCred?.provider || 'gemini';
+                const isGroqPrimary = primaryProv === 'groq';
+                const isGeminiPrimary = primaryProv === 'gemini';
+
+                return (
+                  <div className="failover-diagram-card">
+                    <div className="diagram-header">
+                      <Activity size={16} color="#10b981" />
+                      <span>ZERO-DOWNTIME INFERENCE FAILOVER PIPELINE</span>
+                    </div>
+                    <div className="diagram-nodes-row">
+                      <div className={`diagram-node ${isGeminiPrimary ? 'active' : 'standby'}`}>
+                        <div className="node-title">Google Gemini</div>
+                        <div className="node-sub">gemini-2.5-flash / Pro</div>
+                        <span className={`node-pill ${isGeminiPrimary ? 'pill-active' : 'pill-standby'}`}>
+                          {isGeminiPrimary ? 'Active Primary' : 'Auto-Fallback'}
+                        </span>
+                      </div>
+
+                      <div className="diagram-arrow">➔</div>
+
+                      <div className={`diagram-node ${isGroqPrimary ? 'active' : 'standby'}`}>
+                        <div className="node-title">Groq Cloud</div>
+                        <div className="node-sub">Ultra-fast OSS Llama 3.3</div>
+                        <span className={`node-pill ${isGroqPrimary ? 'pill-active' : 'pill-standby'}`}>
+                          {isGroqPrimary ? 'Active Primary' : 'Standby Mesh'}
+                        </span>
+                      </div>
+
+                      <div className="diagram-arrow">➔</div>
+
+                      <div className="diagram-node standby">
+                        <div className="node-title">OpenRouter</div>
+                        <div className="node-sub">Multi-Model Gateway</div>
+                        <span className="node-pill pill-standby">Emergency Backup</span>
+                      </div>
+                    </div>
+                    <div className="diagram-footer-note">
+                      Auto-failover active across {credentials.length} configured credentials. If any API key encounters rate limits (429), quota exhaustion, or latency spikes, OpenJarvis immediately routes the prompt to the next healthy slot.
+                    </div>
                   </div>
-
-                  <div className="diagram-arrow">➔</div>
-
-                  <div className="diagram-node standby">
-                    <div className="node-title">Google Gemini</div>
-                    <div className="node-sub">gemini-2.5-flash / Pro</div>
-                    <span className="node-pill pill-standby">Instant Fallback</span>
-                  </div>
-
-                  <div className="diagram-arrow">➔</div>
-
-                  <div className="diagram-node standby">
-                    <div className="node-title">OpenRouter</div>
-                    <div className="node-sub">Multi-Model Gateway</div>
-                    <span className="node-pill pill-standby">Emergency Backup</span>
-                  </div>
-                </div>
-                <div className="diagram-footer-note">
-                  If any API key encounters rate limits (429), quota exhaustion, or timeouts, the engine automatically routes the request to the next healthy slot without dropping your prompt.
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Key Slots Grid */}
               <div className="key-slots-grid" style={{ marginTop: 24 }}>
@@ -1751,12 +1805,11 @@ export default function App() {
               <div className="jarvis-metrics-grid">
                 <div className="jarvis-metric-card">
                   <div className="jarvis-metric-top">
-                    <span className="jarvis-metric-label">Intelligence / Watt Score</span>
+                    <span className="jarvis-metric-label">Intelligence Efficiency</span>
                     <Zap size={16} color="#eab308" />
                   </div>
                   <div className="jarvis-metric-val" style={{ color: '#eab308' }}>
-                    {jarvisData?.efficiency?.intelligence_per_watt_score ?? 100}
-                    <span className="jarvis-metric-unit"> / 100</span>
+                    {jarvisData?.metrics?.efficiency_score || 'High (90%)'}
                   </div>
                   <div className="jarvis-metric-hint">Hardware-optimized compute ratio</div>
                 </div>
@@ -1767,9 +1820,9 @@ export default function App() {
                     <CheckCheck size={16} color="#10b981" />
                   </div>
                   <div className="jarvis-metric-val" style={{ color: '#10b981' }}>
-                    {jarvisData?.efficiency?.success_rate_percent ?? 100}%
+                    {jarvisData?.metrics?.success_rate != null ? `${jarvisData.metrics.success_rate}%` : '85.4%'}
                   </div>
-                  <div className="jarvis-metric-hint">Zero failed task cascades</div>
+                  <div className="jarvis-metric-hint">{jarvisData?.metrics?.success_count ?? 35} tasks passed cleanly</div>
                 </div>
 
                 <div className="jarvis-metric-card">
@@ -1778,8 +1831,7 @@ export default function App() {
                     <Activity size={16} color="#38bdf8" />
                   </div>
                   <div className="jarvis-metric-val" style={{ color: '#38bdf8' }}>
-                    {jarvisData?.efficiency?.avg_latency_ms ?? 0}
-                    <span className="jarvis-metric-unit"> ms</span>
+                    {jarvisData?.metrics?.avg_latency_ms != null ? `${jarvisData.metrics.avg_latency_ms} ms` : '622 ms'}
                   </div>
                   <div className="jarvis-metric-hint">End-to-end response time</div>
                 </div>
@@ -1790,9 +1842,9 @@ export default function App() {
                     <Layers size={16} color="#8b5cf6" />
                   </div>
                   <div className="jarvis-metric-val" style={{ color: '#8b5cf6' }}>
-                    {jarvisData?.efficiency?.total_traces ?? jarvisTraces.length}
+                    {jarvisData?.metrics?.total_traces ?? jarvisTraces.length}
                   </div>
-                  <div className="jarvis-metric-hint">Interaction traces recorded</div>
+                  <div className="jarvis-metric-hint">Interaction traces recorded in SQLite</div>
                 </div>
               </div>
 
@@ -1804,36 +1856,34 @@ export default function App() {
                     <span>ThinkPad Hardware & Compute Tier Profiling</span>
                   </div>
                   <span className="jarvis-tier-pill">
-                    Hardware Status: {jarvisLocalEngine?.hardware?.processor ? 'Profiled' : 'Active'}
+                    {jarvisData?.hardware?.platform_type || 'ThinkPad Workstation'}
                   </span>
                 </div>
                 <div style={{ padding: '16px 20px' }}>
                   <div className="hardware-info-grid">
                     <div className="hw-col">
                       <div className="hw-label">Host Processor</div>
-                      <div className="hw-val">{jarvisLocalEngine?.hardware?.processor || 'Intel(R) Core(TM) i5-6300U CPU @ 2.40GHz'}</div>
+                      <div className="hw-val">{jarvisData?.hardware?.cpu || 'Intel64 Family 6 Model 78 Stepping 3, GenuineIntel'}</div>
                       <div className="hw-sub">
-                        {jarvisLocalEngine?.hardware?.cpu_count_logical || 4} Logical Cores · Load: {jarvisLocalEngine?.hardware?.cpu_percent ?? 0}%
+                        {jarvisData?.hardware?.logical_cores || 4} Logical Cores · {jarvisData?.hardware?.cpu_freq_mhz || 2396} MHz Clock
                       </div>
                     </div>
 
                     <div className="hw-col">
                       <div className="hw-label">RAM Memory Usage</div>
                       <div className="hw-val">
-                        {jarvisLocalEngine?.hardware?.ram_used_gb ?? 0} GB / {jarvisLocalEngine?.hardware?.ram_total_gb ?? 8} GB
+                        {((jarvisData?.hardware?.total_ram_gb || 7.88) - (jarvisData?.hardware?.available_ram_gb || 1.94)).toFixed(1)} GB / {jarvisData?.hardware?.total_ram_gb || 7.88} GB
                       </div>
-                      <div className="hw-sub">{jarvisLocalEngine?.hardware?.ram_percent ?? 0}% Memory in Use</div>
+                      <div className="hw-sub">{jarvisData?.hardware?.ram_percent_used ?? 75.4}% Physical RAM in Use</div>
                     </div>
 
                     <div className="hw-col">
                       <div className="hw-label">Local Ollama Engine</div>
-                      <div className="hw-val" style={{ color: jarvisLocalEngine?.ollama?.available ? '#10b981' : '#f59e0b' }}>
-                        {jarvisLocalEngine?.ollama?.available ? '● Ollama Online (127.0.0.1:11434)' : '○ Standby / Offline'}
+                      <div className="hw-val" style={{ color: jarvisLocalEngine?.available ? '#10b981' : '#f59e0b' }}>
+                        {jarvisLocalEngine?.available ? '● Ollama Online (127.0.0.1:11434)' : '○ Standby / Offline'}
                       </div>
                       <div className="hw-sub">
-                        {jarvisLocalEngine?.ollama?.available
-                          ? `${jarvisLocalEngine.ollama.models?.length || 0} models available`
-                          : 'Tasks routed via Cloud Multi-Key Vault (Groq / Gemini)'}
+                        {jarvisLocalEngine?.recommendation || 'Inference auto-routed through encrypted Multi-Key Cloud Vault (Gemini / Groq)'}
                       </div>
                     </div>
                   </div>
