@@ -24,6 +24,15 @@ logger = logging.getLogger(__name__)
 # Curated High-Fidelity Voice Presets
 CURATED_VOICES = [
     {
+        "id": "en-GB-RyanNeural",
+        "name": "J.A.R.V.I.S. (Iron Man AI - British Male)",
+        "locale": "en-GB",
+        "gender": "Male",
+        "language": "English",
+        "is_tamil": False,
+        "is_default_english": True,
+    },
+    {
         "id": "ta-IN-ValluvarNeural",
         "name": "Valluvar (Tamil - India, Male)",
         "locale": "ta-IN",
@@ -40,6 +49,15 @@ CURATED_VOICES = [
         "language": "Tamil",
         "is_tamil": True,
         "is_default_tamil": False,
+    },
+    {
+        "id": "en-GB-ThomasNeural",
+        "name": "Thomas (British Male - Formal)",
+        "locale": "en-GB",
+        "gender": "Male",
+        "language": "English",
+        "is_tamil": False,
+        "is_default_english": False,
     },
     {
         "id": "ta-LK-KumarNeural",
@@ -75,7 +93,7 @@ CURATED_VOICES = [
         "gender": "Female",
         "language": "English",
         "is_tamil": False,
-        "is_default_english": True,
+        "is_default_english": False,
     },
     {
         "id": "en-IN-PrabhatNeural",
@@ -114,7 +132,7 @@ class TTSEngine:
 
     def __init__(self):
         self.default_tamil_voice = "ta-IN-ValluvarNeural"
-        self.default_english_voice = "en-IN-NeerjaNeural"
+        self.default_english_voice = "en-GB-RyanNeural"
         self._cached_voices: Optional[List[Dict]] = None
         self._play_lock = threading.Lock()
 
@@ -195,11 +213,16 @@ class TTSEngine:
         selected_voice = self.resolve_voice(cleaned_text, requested_voice=voice, auto_detect=auto_detect)
         logger.info("TTS Synthesizing with voice '%s' (text length: %d)", selected_voice, len(cleaned_text))
 
+        # Refined Iron Man J.A.R.V.I.S. pitch adjustment
+        actual_pitch = pitch
+        if ("RyanNeural" in selected_voice or "en-GB" in selected_voice) and (pitch == "+0Hz" or not pitch):
+            actual_pitch = "-3Hz"
+
         communicate = edge_tts.Communicate(
             text=cleaned_text,
             voice=selected_voice,
             rate=rate,
-            pitch=pitch,
+            pitch=actual_pitch,
             volume=volume,
         )
 

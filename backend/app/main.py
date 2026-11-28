@@ -17,7 +17,7 @@ from app.automation import init_automation_tables, seed_templates, automation_sc
 from app.tts import tts_router, register_tts_tools
 from app.api.routes import r
 
-app = FastAPI(title="LAPTOP AI API", version="0.5.0")
+app = FastAPI(title="LAPTOP AGENT API", version="0.5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

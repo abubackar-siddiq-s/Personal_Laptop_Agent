@@ -34,7 +34,7 @@ logger = logging.getLogger("laptop_ai.agent")
 
 # Concise, high-density system instruction (~240 tokens)
 DEFAULT_SYSTEM_PROMPT = (
-    "You are LAPTOP AI, an intelligent personal AI assistant running locally on the user's Windows machine.\n"
+    "You are LAPTOP AGENT, an intelligent personal AI assistant running locally on the user's Windows machine.\n"
     "You have access to native Windows tools, desktop control tools (active window, window listing, focus, screenshots, UI inspection, mouse, keyboard), browser automation, and MCP tools.\n"
     "Rules:\n"
     "- Always choose and invoke tools for real machine telemetry, active window info, files, browsing, search, and diagnostics.\n"

@@ -306,7 +306,7 @@ class Run(BaseModel):
 
 @r.get("/health")
 def health():
-    return {"status": "ok", "ok": True, "name": "LAPTOP AI", "version": "0.2.0"}
+    return {"status": "ok", "ok": True, "name": "LAPTOP AGENT", "version": "0.2.0"}
 
 
 @r.get("/providers")

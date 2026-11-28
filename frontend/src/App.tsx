@@ -48,6 +48,9 @@ import {
   LayoutGrid,
   Terminal,
   Loader2,
+  Mic,
+  MicOff,
+  Volume1,
 } from 'lucide-react';
 
 const API = 'http://127.0.0.1:8000/api';
@@ -382,19 +385,26 @@ export default function App() {
 
   // Settings & Credentials Modal
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
-  // Edge Neural TTS (Tamil & English) States
+  // Edge Neural TTS (Tamil & J.A.R.V.I.S. Iron Man English) States
   const [autoSpeakEnabled, setAutoSpeakEnabled] = useState<boolean>(() => {
-    return localStorage.getItem('laptop_ai_auto_speak') === 'true';
+    const saved = localStorage.getItem('laptop_agent_auto_speak') ?? localStorage.getItem('laptop_ai_auto_speak');
+    return saved === null ? true : saved === 'true';
   });
   const [ttsTamilVoice, setTtsTamilVoice] = useState<string>(() => {
-    return localStorage.getItem('laptop_ai_tts_tamil_voice') || 'ta-IN-ValluvarNeural';
+    return localStorage.getItem('laptop_agent_tts_tamil_voice') || localStorage.getItem('laptop_ai_tts_tamil_voice') || 'ta-IN-ValluvarNeural';
   });
   const [ttsEnglishVoice, setTtsEnglishVoice] = useState<string>(() => {
-    return localStorage.getItem('laptop_ai_tts_english_voice') || 'en-IN-NeerjaNeural';
+    return localStorage.getItem('laptop_agent_tts_english_voice') || localStorage.getItem('laptop_ai_tts_english_voice') || 'en-GB-RyanNeural';
   });
   const [ttsSpeed, setTtsSpeed] = useState<string>(() => {
-    return localStorage.getItem('laptop_ai_tts_speed') || '+0%';
+    return localStorage.getItem('laptop_agent_tts_speed') || localStorage.getItem('laptop_ai_tts_speed') || '+0%';
   });
+  // Active Voice Language Selection ('en' = J.A.R.V.I.S., 'ta' = Tamil)
+  const [voiceLanguage, setVoiceLanguage] = useState<'en' | 'ta'>(() => {
+    return (localStorage.getItem('laptop_agent_voice_lang') as 'en' | 'ta') || 'en';
+  });
+  const [isListening, setIsListening] = useState<boolean>(false);
+  const recognitionRef = useRef<any>(null);
   const [playingMessageIdx, setPlayingMessageIdx] = useState<number | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
@@ -646,8 +656,8 @@ export default function App() {
     }
   }
 
-  // 3. Voice & Speech Methods (Microsoft Edge Neural TTS with native Tamil & English)
-  async function handleSpeakText(text: string, msgIdx: number | null = null) {
+  // 3. Voice & Speech Methods (Microsoft Edge Neural TTS: J.A.R.V.I.S. & Tamil)
+  async function handleSpeakText(text: string, msgIdx: number | null = null, forceVoice?: string) {
     if (!text || !text.trim()) return;
 
     if (audioPlayerRef.current) {
@@ -661,19 +671,34 @@ export default function App() {
 
     try {
       if (msgIdx !== null) setPlayingMessageIdx(msgIdx);
-      const clean = text.replace(/```[\s\S]*?```/g, ' [Code omitted] ').replace(/[#*_`\[\]]/g, '').trim();
-      const isTamil = /[\u0B80-\u0BFF]/.test(clean);
-      const chosenVoice = isTamil ? ttsTamilVoice : ttsEnglishVoice;
+      const clean = text
+        .replace(/```[\s\S]*?```/g, ' [Code omitted] ')
+        .replace(/[#*_`\[\]]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const isTamilScript = /[\u0B80-\u0BFF]/.test(clean);
+      
+      let chosenVoice = forceVoice;
+      if (!chosenVoice) {
+        if (isTamilScript || voiceLanguage === 'ta') {
+          chosenVoice = ttsTamilVoice;
+        } else {
+          chosenVoice = ttsEnglishVoice;
+        }
+      }
+
+      // Iron Man J.A.R.V.I.S. pitch adjustment (-3Hz for refined British resonance)
+      const pitch = (chosenVoice.includes('en-GB') || chosenVoice.includes('Ryan')) ? '-3Hz' : '+0Hz';
 
       const res = await fetch(`${API}/tts/speak`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LAPTOP_AI' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LAPTOP_AGENT' },
         credentials: 'include',
         body: JSON.stringify({
           text: clean.slice(0, 2500),
           voice: chosenVoice,
           rate: ttsSpeed,
-          pitch: '+0Hz',
+          pitch: pitch,
         }),
       });
 
@@ -703,22 +728,112 @@ export default function App() {
   function toggleAutoSpeak() {
     const next = !autoSpeakEnabled;
     setAutoSpeakEnabled(next);
-    localStorage.setItem('laptop_ai_auto_speak', String(next));
+    localStorage.setItem('laptop_agent_auto_speak', String(next));
+  }
+
+  function toggleVoiceLanguage() {
+    const nextLang = voiceLanguage === 'en' ? 'ta' : 'en';
+    setVoiceLanguage(nextLang);
+    localStorage.setItem('laptop_agent_voice_lang', nextLang);
+    if (nextLang === 'ta') {
+      handleSpeakText('தமிழ் மொழி தேர்ந்தெடுக்கப்பட்டது.', null, ttsTamilVoice);
+    } else {
+      handleSpeakText('J.A.R.V.I.S. voice active, sir.', null, ttsEnglishVoice);
+    }
   }
 
   function updateTamilVoice(v: string) {
     setTtsTamilVoice(v);
-    localStorage.setItem('laptop_ai_tts_tamil_voice', v);
+    localStorage.setItem('laptop_agent_tts_tamil_voice', v);
   }
 
   function updateEnglishVoice(v: string) {
     setTtsEnglishVoice(v);
-    localStorage.setItem('laptop_ai_tts_english_voice', v);
+    localStorage.setItem('laptop_agent_tts_english_voice', v);
   }
 
   function updateTtsSpeed(s: string) {
     setTtsSpeed(s);
-    localStorage.setItem('laptop_ai_tts_speed', s);
+    localStorage.setItem('laptop_agent_tts_speed', s);
+  }
+
+  // Voice Command Speech-to-Text Recognition
+  function toggleVoiceRecording() {
+    if (isListening) {
+      stopListening();
+    } else {
+      startListening();
+    }
+  }
+
+  function startListening() {
+    const Win = window as any;
+    const SpeechRec = Win.SpeechRecognition || Win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("Speech recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge.");
+      return;
+    }
+
+    try {
+      if (recognitionRef.current) {
+        try { recognitionRef.current.abort(); } catch (_) {}
+      }
+
+      const rec = new SpeechRec();
+      rec.lang = voiceLanguage === 'ta' ? 'ta-IN' : 'en-GB';
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      let capturedText = '';
+
+      rec.onstart = () => {
+        setIsListening(true);
+      };
+
+      rec.onresult = (event: any) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+          if (event.results[i].isFinal) {
+            capturedText += event.results[i][0].transcript;
+          } else {
+            interim += event.results[i][0].transcript;
+          }
+        }
+        const full = (capturedText + ' ' + interim).trim();
+        if (full) {
+          setInputText(full);
+        }
+      };
+
+      rec.onerror = (event: any) => {
+        console.warn("Speech recognition error:", event.error);
+        setIsListening(false);
+      };
+
+      rec.onend = () => {
+        setIsListening(false);
+        const finalCmd = capturedText.trim();
+        if (finalCmd) {
+          handleSend(finalCmd);
+        }
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch (err) {
+      console.warn("Speech recognition start failed:", err);
+      setIsListening(false);
+    }
+  }
+
+  function stopListening() {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (_) {}
+    }
+    setIsListening(false);
   }
 
   // Launch Desktop Browser
@@ -836,14 +951,13 @@ export default function App() {
     } catch (_) {}
   }
 
-  // Handle Send Message
-  async function handleSend() {
-    const text = inputText.trim();
+  // Handle Send Message (text input or voice command)
+  async function handleSend(commandOverride?: string) {
+    const text = (typeof commandOverride === 'string' ? commandOverride : inputText).trim();
     if (!text || isGenerating) return;
 
     setInputText('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
-    
 
     setMessages((prev) => [...prev, { role: 'user', content: text }]);
     setIsGenerating(true);
@@ -966,7 +1080,7 @@ export default function App() {
           <div className="hero-emblem" style={{ width: 48, height: 48, borderRadius: 14, marginBottom: 18 }}>
             <Sparkles size={24} />
           </div>
-          <h2 style={{ margin: '0 0 8px', fontSize: 18, color: '#fff' }}>LAPTOP AI · ThinkPad Engine</h2>
+          <h2 style={{ margin: '0 0 8px', fontSize: 18, color: '#fff' }}>LAPTOP AGENT · ThinkPad Engine</h2>
           <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-secondary)' }}>
             {connectingMsg}
           </p>
@@ -1067,7 +1181,7 @@ export default function App() {
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <div className="brand-emblem">⚡</div>
-            <div className="brand-title">LAPTOP AI</div>
+            <div className="brand-title">LAPTOP AGENT</div>
             <span className="brand-badge">Auto</span>
           </div>
           <button className="btn-icon" onClick={() => setSidebarOpen(false)} title="Close Sidebar">
@@ -1237,10 +1351,19 @@ export default function App() {
             <button
               className={`btn-auto-speak-toggle ${autoSpeakEnabled ? 'active' : ''}`}
               onClick={toggleAutoSpeak}
-              title={autoSpeakEnabled ? 'Auto-Speak Active: Click to Disable' : 'Enable Auto-Speak (Tamil & English)'}
+              title={autoSpeakEnabled ? 'Voice Reply Active: Click to Disable' : 'Enable Voice Reply (J.A.R.V.I.S. & Tamil)'}
             >
               <Volume2 size={13} />
               <span>Voice {autoSpeakEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              className={`btn-header-lang-pill ${voiceLanguage === 'ta' ? 'lang-ta' : 'lang-en'}`}
+              onClick={toggleVoiceLanguage}
+              title={`Voice Language: ${voiceLanguage === 'en' ? 'J.A.R.V.I.S. (English)' : 'Tamil (தமிழ்)'} — Click to Switch`}
+            >
+              <Globe size={13} />
+              <span>{voiceLanguage === 'en' ? '🇬🇧 JARVIS' : '🇮🇳 தமிழ்'}</span>
             </button>
 
             <div className="status-pill" title="Local Intelligence & Cloud Failover Active">
@@ -1548,6 +1671,15 @@ export default function App() {
                   <span>Plan Mode {planModeActive ? 'ON' : 'OFF'}</span>
                 </button>
                 <button
+                  type="button"
+                  className={`btn-voice-lang-pill ${voiceLanguage === 'ta' ? 'active-ta' : 'active-en'}`}
+                  onClick={toggleVoiceLanguage}
+                  title={`Voice Language: ${voiceLanguage === 'en' ? 'J.A.R.V.I.S. (English)' : 'Tamil (தமிழ்)'} — Click to switch`}
+                >
+                  <Globe size={13} />
+                  <span>{voiceLanguage === 'en' ? '🇬🇧 JARVIS Voice' : '🇮🇳 தமிழ் Voice'}</span>
+                </button>
+                <button
                   className="quick-chip"
                   onClick={() => {
                     setInputText('Open https://abubackar.vercel.app in my desktop browser');
@@ -1587,22 +1719,38 @@ export default function App() {
                   ref={textareaRef}
                   rows={1}
                   className="composer-textarea"
-                  placeholder="Message LAPTOP AI… (e.g. 'Open https://abubackar.vercel.app in my desktop browser')"
+                  placeholder={
+                    isListening
+                      ? `Listening in ${voiceLanguage === 'ta' ? 'Tamil' : 'English'}… speak your command now…`
+                      : "Message LAPTOP AGENT… (or click mic to speak)"
+                  }
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   onKeyDown={handleKeyDown}
                 />
                 <button
+                  type="button"
+                  className={`btn-mic ${isListening ? 'listening' : ''}`}
+                  onClick={toggleVoiceRecording}
+                  title={
+                    isListening
+                      ? "Listening active… Click to send / stop"
+                      : `Voice Command in ${voiceLanguage === 'ta' ? 'Tamil' : 'J.A.R.V.I.S. (English)'}`
+                  }
+                >
+                  {isListening ? <Mic size={17} className="animate-pulse" /> : <Mic size={17} />}
+                </button>
+                <button
                   className="btn-send"
                   disabled={!inputText.trim() || isGenerating}
-                  onClick={handleSend}
+                  onClick={() => handleSend()}
                   title="Send message (Enter)"
                 >
                   <ArrowUp size={18} strokeWidth={2.5} />
                 </button>
               </div>
               <div className="composer-footer-text">
-                LAPTOP AI · Multi-Key Autonomous Engine · Shift + Enter for new line
+                LAPTOP AGENT · Multi-Key Autonomous Engine · Shift + Enter for new line
               </div>
             </div>
           </div>
@@ -2626,15 +2774,17 @@ export default function App() {
 
                   <div className="form-group">
                     <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Default English Voice</span>
-                      <span style={{ color: '#818cf8', fontSize: 11, fontWeight: 600 }}>English IN/US</span>
+                      <span>Default English Voice (J.A.R.V.I.S.)</span>
+                      <span style={{ color: '#818cf8', fontSize: 11, fontWeight: 600 }}>Iron Man AI · British Male</span>
                     </label>
                     <select
                       className="form-select"
                       value={ttsEnglishVoice}
                       onChange={(e) => updateEnglishVoice(e.target.value)}
                     >
-                      <option value="en-IN-NeerjaNeural">Neerja (English - India, Female) [Recommended]</option>
+                      <option value="en-GB-RyanNeural">J.A.R.V.I.S. (Iron Man AI - British Male) [Recommended]</option>
+                      <option value="en-GB-ThomasNeural">Thomas (British Male - Formal)</option>
+                      <option value="en-IN-NeerjaNeural">Neerja (English - India, Female)</option>
                       <option value="en-IN-PrabhatNeural">Prabhat (English - India, Male)</option>
                       <option value="en-US-JennyNeural">Jenny (English - US, Female)</option>
                       <option value="en-US-GuyNeural">Guy (English - US, Male)</option>
@@ -2663,16 +2813,16 @@ export default function App() {
                     <button
                       className="btn-ghost"
                       style={{ flex: 1, fontSize: 12 }}
-                      onClick={() => handleSpeakText('வணக்கம் அபுபக்கர், லேப்டாப் ஏஐ குரல் சோதனை வெற்றிகரமாக முடிந்தது.')}
+                      onClick={() => handleSpeakText('வணக்கம் அபுபக்கர், லேப்டாப் ஏஜென்ட் குரல் சோதனை வெற்றிகரமாக முடிந்தது.', null, ttsTamilVoice)}
                     >
                       🔊 Test Tamil Voice
                     </button>
                     <button
                       className="btn-ghost"
                       style={{ flex: 1, fontSize: 12 }}
-                      onClick={() => handleSpeakText('Hello Abubackar, your Laptop AI neural voice is active and functioning smoothly.')}
+                      onClick={() => handleSpeakText('Greetings Abubackar, J.A.R.V.I.S. neural voice is online and ready for your command.', null, ttsEnglishVoice)}
                     >
-                      🔊 Test English Voice
+                      🔊 Test J.A.R.V.I.S. Voice
                     </button>
                   </div>
                 </div>

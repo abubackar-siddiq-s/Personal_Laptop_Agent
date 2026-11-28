@@ -7,7 +7,7 @@ logger = logging.getLogger("laptop_ai.config")
 BASE = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
-    app_name:str="LAPTOP AI"
+    app_name:str="LAPTOP AGENT"
     host:str="127.0.0.1"
     database_path:str="data/laptop_ai.db"
     default_provider:str="auto"
