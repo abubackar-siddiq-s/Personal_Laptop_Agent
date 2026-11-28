@@ -51,6 +51,10 @@ import {
   Mic,
   MicOff,
   Volume1,
+  MapPin,
+  Phone,
+  Mail,
+  ArrowRight,
 } from 'lucide-react';
 
 const API = 'http://127.0.0.1:8000/api';
@@ -994,7 +998,7 @@ export default function App() {
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
-        { role: 'assistant', content: `⚠️ Error executing request: ${err.message}` },
+        { role: 'assistant', content: `Error: ${err.message}` },
       ]);
     } finally {
       setIsGenerating(false);
@@ -1180,7 +1184,7 @@ export default function App() {
       <aside className={`app-sidebar ${sidebarOpen ? '' : 'collapsed'}`}>
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <div className="brand-emblem">⚡</div>
+            <div className="brand-emblem"><Cpu size={14} /></div>
             <div className="brand-title">LAPTOP AGENT</div>
             <span className="brand-badge">Auto</span>
           </div>
@@ -1349,6 +1353,15 @@ export default function App() {
             )}
 
             <button
+              className={`btn-header-plan-pill ${planModeActive ? 'active' : ''}`}
+              onClick={() => setPlanModeActive(!planModeActive)}
+              title="Autonomous Plan Mode: Deep reasoning before execution"
+            >
+              <Compass size={13} />
+              <span>Plan {planModeActive ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
               className={`btn-auto-speak-toggle ${autoSpeakEnabled ? 'active' : ''}`}
               onClick={toggleAutoSpeak}
               title={autoSpeakEnabled ? 'Voice Reply Active: Click to Disable' : 'Enable Voice Reply (J.A.R.V.I.S. & Tamil)'}
@@ -1363,7 +1376,7 @@ export default function App() {
               title={`Voice Language: ${voiceLanguage === 'en' ? 'J.A.R.V.I.S. (English)' : 'Tamil (தமிழ்)'} — Click to Switch`}
             >
               <Globe size={13} />
-              <span>{voiceLanguage === 'en' ? '🇬🇧 JARVIS' : '🇮🇳 தமிழ்'}</span>
+              <span>{voiceLanguage === 'en' ? 'JARVIS' : 'தமிழ்'}</span>
             </button>
 
             <div className="status-pill" title="Local Intelligence & Cloud Failover Active">
@@ -1397,71 +1410,14 @@ export default function App() {
             <div className="chat-stream">
               <div className="chat-inner">
                 {messages.length === 0 ? (
-                  <div className="chat-hero">
-                    <div className="hero-emblem">
-                      <Sparkles size={28} />
+                  <div className="chat-hero-minimal">
+                    <div className="hero-mark">
+                      <Cpu size={24} />
                     </div>
-                    <h1 className="hero-title">How can I assist you today, Abubackar?</h1>
+                    <h1 className="hero-title">LAPTOP AGENT</h1>
                     <p className="hero-subtitle">
-                      Your autonomous ThinkPad AI agent is online and ready to navigate browsers, process local files, and orchestrate automated workflows.
+                      Autonomous desktop agent ready · Ask anything or click mic to speak
                     </p>
-
-                    <div className="prompt-suggestions-grid">
-                      <div
-                        className="prompt-card"
-                        onClick={() => {
-                          setInputText('Open https://abubackar.vercel.app in my desktop browser');
-                          textareaRef.current?.focus();
-                        }}
-                      >
-                        <div className="prompt-card-title">
-                          <ExternalLink size={15} color="#38bdf8" />
-                          <span>Launch Web & Portfolio</span>
-                        </div>
-                        <div className="prompt-card-desc">Opens portfolio or launches any web URL directly in your Windows browser.</div>
-                      </div>
-
-                      <div
-                        className="prompt-card"
-                        onClick={() => {
-                          setInputText('My resume is in downloads folder get that and give summary of me and also refer abubackar.vercel.app for my details');
-                          textareaRef.current?.focus();
-                        }}
-                      >
-                        <div className="prompt-card-title">
-                          <FileText size={15} color="#818cf8" />
-                          <span>Document Intelligence</span>
-                        </div>
-                        <div className="prompt-card-desc">Extract personal background, education, CGPA 8.42, and key engineering projects.</div>
-                      </div>
-
-                      <div
-                        className="prompt-card"
-                        onClick={() => {
-                          setInputText('Check system health, hardware profiling, and multi-key quota pools.');
-                          textareaRef.current?.focus();
-                        }}
-                      >
-                        <div className="prompt-card-title">
-                          <Zap size={15} color="#f59e0b" />
-                          <span>Hardware & Engine Telemetry</span>
-                        </div>
-                        <div className="prompt-card-desc">Review ThinkPad CPU, RAM metrics, and zero-downtime inference failover health.</div>
-                      </div>
-
-                      <div
-                        className="prompt-card"
-                        onClick={() => {
-                          setActiveTab('automations');
-                        }}
-                      >
-                        <div className="prompt-card-title">
-                          <Zap size={15} color="#10b981" />
-                          <span>Autonomous Workflows</span>
-                        </div>
-                        <div className="prompt-card-desc">Build visual React Flow automations, email assistant, and scheduled jobs.</div>
-                      </div>
-                    </div>
                   </div>
                 ) : (
                   messages.map((m, idx) => (
@@ -1471,7 +1427,7 @@ export default function App() {
                     >
                       {m.role === 'assistant' && (
                         <div className="assistant-avatar">
-                          <Sparkles size={15} />
+                          <Cpu size={14} />
                         </div>
                       )}
                       <div className={m.role === 'user' ? 'user-bubble' : 'assistant-content'}>
@@ -1641,7 +1597,7 @@ export default function App() {
                 {isGenerating && (
                   <div className="message-row message-assistant">
                     <div className="assistant-avatar">
-                      <Sparkles size={15} />
+                      <Cpu size={14} />
                     </div>
                     <div className="thinking-row">
                       <div className="pulsing-dots">
@@ -1649,7 +1605,7 @@ export default function App() {
                         <span />
                         <span />
                       </div>
-                      <span>Thinking & coordinating tools…</span>
+                      <span>Thinking…</span>
                     </div>
                   </div>
                 )}
@@ -1660,60 +1616,6 @@ export default function App() {
 
             {/* Bottom Fixed Composer */}
             <div className="chat-composer-container">
-              <div className="composer-quick-chips">
-                <button
-                  type="button"
-                  className={`btn-plan-mode-pill ${planModeActive ? 'active' : ''}`}
-                  onClick={() => setPlanModeActive(!planModeActive)}
-                  title="DeepSeek Plan Mode: Explore and formulate a strategy before executing tools"
-                >
-                  <Compass size={13} />
-                  <span>Plan Mode {planModeActive ? 'ON' : 'OFF'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`btn-voice-lang-pill ${voiceLanguage === 'ta' ? 'active-ta' : 'active-en'}`}
-                  onClick={toggleVoiceLanguage}
-                  title={`Voice Language: ${voiceLanguage === 'en' ? 'J.A.R.V.I.S. (English)' : 'Tamil (தமிழ்)'} — Click to switch`}
-                >
-                  <Globe size={13} />
-                  <span>{voiceLanguage === 'en' ? '🇬🇧 JARVIS Voice' : '🇮🇳 தமிழ் Voice'}</span>
-                </button>
-                <button
-                  className="quick-chip"
-                  onClick={() => {
-                    setInputText('Open https://abubackar.vercel.app in my desktop browser');
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  🚀 Open abubackar.vercel.app
-                </button>
-                <button
-                  className="quick-chip"
-                  onClick={() => {
-                    setInputText('Summarize my resume from Downloads and list my key projects');
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  📄 Summarize Resume
-                </button>
-                <button
-                  className="quick-chip"
-                  onClick={() => {
-                    setInputText('Check system health, memory usage, and multi-key quota pools.');
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  ⚡ System Health
-                </button>
-                <button
-                  className="quick-chip"
-                  onClick={() => setActiveTab('automations')}
-                >
-                  ⚙️ Workflows
-                </button>
-              </div>
-
               <div className="composer-box">
                 <textarea
                   ref={textareaRef}
@@ -1808,7 +1710,8 @@ export default function App() {
                       handleLaunchDesktopBrowser('https://abubackar.vercel.app');
                     }}
                   >
-                    🚀 abubackar.vercel.app (Portfolio)
+                    <ExternalLink size={12} />
+                    <span>abubackar.vercel.app</span>
                   </button>
                   <button
                     className="preset-chip"
@@ -1817,7 +1720,8 @@ export default function App() {
                       handleLaunchDesktopBrowser('https://ankergames.net');
                     }}
                   >
-                    🎮 ankergames.net
+                    <ExternalLink size={12} />
+                    <span>ankergames.net</span>
                   </button>
                   <button
                     className="preset-chip"
@@ -1826,7 +1730,8 @@ export default function App() {
                       handleLaunchDesktopBrowser('https://github.com');
                     }}
                   >
-                    🐙 github.com
+                    <ExternalLink size={12} />
+                    <span>github.com</span>
                   </button>
                   <button
                     className="preset-chip"
@@ -1835,7 +1740,8 @@ export default function App() {
                       handleLaunchDesktopBrowser('https://google.com');
                     }}
                   >
-                    🔍 google.com
+                    <Search size={12} />
+                    <span>google.com</span>
                   </button>
                 </div>
 
@@ -2028,16 +1934,16 @@ export default function App() {
                     <h2 className="profile-name">Abubackar Siddiq S</h2>
                     <div className="profile-role">Full-Stack Developer & Generative-AI Specialist</div>
                     <div className="profile-contact-row">
-                      <span>📍 Erode, Tamil Nadu, India</span>
-                      <span>📞 +91 82706 53354</span>
-                      <span>✉️ abubackar.siddiq.stn@gmail.com</span>
+                      <span className="profile-contact-item"><MapPin size={12} /> Erode, Tamil Nadu, India</span>
+                      <span className="profile-contact-item"><Phone size={12} /> +91 82706 53354</span>
+                      <span className="profile-contact-item"><Mail size={12} /> abubackar.siddiq.stn@gmail.com</span>
                       <a
                         href="https://abubackar.vercel.app"
                         target="_blank"
                         rel="noreferrer"
                         className="profile-site-link"
                       >
-                        🌐 abubackar.vercel.app
+                        <Globe size={12} /> abubackar.vercel.app
                       </a>
                     </div>
                   </div>
@@ -2209,7 +2115,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="diagram-arrow">➔</div>
+                      <div className="diagram-arrow"><ArrowRight size={13} /></div>
 
                       <div className={`diagram-node ${isGroqPrimary ? 'active' : 'standby'}`}>
                         <div className="node-title">Groq Cloud</div>
@@ -2219,7 +2125,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="diagram-arrow">➔</div>
+                      <div className="diagram-arrow"><ArrowRight size={13} /></div>
 
                       <div className={`diagram-node ${isDeepSeekPrimary ? 'active' : 'standby'}`}>
                         <div className="node-title">DeepSeek AI</div>
@@ -2229,7 +2135,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="diagram-arrow">➔</div>
+                      <div className="diagram-arrow"><ArrowRight size={13} /></div>
 
                       <div className="diagram-node standby">
                         <div className="node-title">OpenRouter</div>
@@ -2441,19 +2347,22 @@ export default function App() {
                       className="preset-chip"
                       onClick={() => setCodeactCode('import math\nvals = [math.factorial(x) for x in range(1, 7)]\nprint("Factorials 1..6:", vals)\nvals')}
                     >
-                      🧮 Math Factorials
+                      <Terminal size={12} />
+                      <span>Math Factorials</span>
                     </button>
                     <button
                       className="preset-chip"
                       onClick={() => setCodeactCode('import statistics\ndata = [12, 18, 25, 33, 42, 55, 68, 79, 90]\nmean_val = statistics.mean(data)\nstdev_val = statistics.stdev(data)\nprint(f"Mean: {mean_val:.2f}, StDev: {stdev_val:.2f}")\n{"mean": mean_val, "stdev": stdev_val}')}
                     >
-                      📊 Statistics & JSON
+                      <Activity size={12} />
+                      <span>Statistics & JSON</span>
                     </button>
                     <button
                       className="preset-chip"
                       onClick={() => setCodeactCode('import re\ntext = "Abubackar Siddiq S - Kongu Engineering College (CGPA 8.42) - Phone +91 82706 53354 - Email abubackar.siddiq.stn@gmail.com"\nemails = re.findall(r\'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Z|a-z]{2,}\', text)\nphones = re.findall(r\'\\+?\\d[\\d -]{8,}\\d\', text)\nprint("Extracted contacts:", emails, phones)\n{"emails": emails, "phones": phones}')}
                     >
-                      🔍 Regex Parser
+                      <Search size={12} />
+                      <span>Regex Parser</span>
                     </button>
                   </div>
 
@@ -2812,17 +2721,19 @@ export default function App() {
                   <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                     <button
                       className="btn-ghost"
-                      style={{ flex: 1, fontSize: 12 }}
+                      style={{ flex: 1, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                       onClick={() => handleSpeakText('வணக்கம் அபுபக்கர், லேப்டாப் ஏஜென்ட் குரல் சோதனை வெற்றிகரமாக முடிந்தது.', null, ttsTamilVoice)}
                     >
-                      🔊 Test Tamil Voice
+                      <Volume2 size={13} />
+                      <span>Test Tamil Voice</span>
                     </button>
                     <button
                       className="btn-ghost"
-                      style={{ flex: 1, fontSize: 12 }}
+                      style={{ flex: 1, fontSize: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                       onClick={() => handleSpeakText('Greetings Abubackar, J.A.R.V.I.S. neural voice is online and ready for your command.', null, ttsEnglishVoice)}
                     >
-                      🔊 Test J.A.R.V.I.S. Voice
+                      <Volume2 size={13} />
+                      <span>Test J.A.R.V.I.S. Voice</span>
                     </button>
                   </div>
                 </div>
