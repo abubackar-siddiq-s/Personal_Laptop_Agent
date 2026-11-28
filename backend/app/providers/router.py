@@ -366,6 +366,39 @@ async def _openai_compatible_turn(
                 is_shared = any(term in err_msg.lower() for term in ("organization", "project", "tier limit", "org_id", "project_quota", "account limit"))
                 raise KeyRateLimitError(provider=provider, model=model, wait_seconds=wait_sec, is_shared_quota=is_shared, message=err_msg)
 
+        if r.status_code == 402 and provider == "openrouter":
+            err_msg = r.text
+            try:
+                err_json = r.json()
+                if "error" in err_json and isinstance(err_json["error"], dict):
+                    err_msg = err_json["error"].get("message", r.text)
+            except Exception:
+                pass
+            # If constrained by available credits against requested max_tokens, retry with minimal output
+            if "fewer max_tokens" in err_msg.lower() or "can only afford" in err_msg.lower():
+                m_afford = re.search(r"can only afford (\d+)", err_msg)
+                new_tokens = int(m_afford.group(1)) - 10 if m_afford else 150
+                new_tokens = max(40, min(new_tokens, 200))
+                logger.warning("OpenRouter 402 token budget constraint. Retrying with max_tokens=%d...", new_tokens)
+                payload["max_tokens"] = new_tokens
+                r = await client.post(url, headers=headers, json=payload)
+                if r.status_code == 200:
+                    data = r.json()
+                    CredentialManager.record_quota_headers(cred_id, r.headers)
+                    choice = data["choices"][0]
+                    msg = choice.get("message", {})
+                    content = msg.get("content") or ""
+                    t_calls = []
+                    for raw_tc in msg.get("tool_calls", []):
+                        fn = raw_tc.get("function", {})
+                        t_args = {}
+                        try:
+                            t_args = json.loads(fn.get("arguments", "{}"))
+                        except Exception:
+                            pass
+                        t_calls.append(ToolCall(id=raw_tc.get("id", ""), name=fn.get("name", ""), args=t_args))
+                    return TurnResult(content=content, tool_calls=t_calls, raw_message=msg)
+
         if r.status_code in (500, 502, 503, 504):
             err_msg = r.text
             try:

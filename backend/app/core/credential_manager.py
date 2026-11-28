@@ -1005,12 +1005,24 @@ class CredentialManager:
             elif error_code == "429":
                 new_status = "cooldown"
                 event_type = "rate_limit_429"
-                is_daily = any(term in error_message.lower() for term in ("daily", "day limit", "tpd", "rpd", "quota exceeded for day"))
-                safe_wait = max(wait_seconds, 3600.0 if is_daily else 2.0)
+
+                # Parse exact wait time if present in message (e.g. "try again in 1m35.9s" or "try again in 15s")
+                m_wait = re.search(r"try again in (?:(\d+(?:\.\d+)?)m)?\s*(\d+(?:\.\d+)?)?s?", error_message, re.IGNORECASE)
+                if m_wait and (m_wait.group(1) or m_wait.group(2)):
+                    mins = float(m_wait.group(1) or 0)
+                    secs = float(m_wait.group(2) or 0)
+                    safe_wait = max(wait_seconds, mins * 60.0 + secs + 2.0)
+                elif prov == "groq":
+                    # Groq rolling token windows recover continuously; cap wait to max 60s
+                    safe_wait = max(wait_seconds, 30.0)
+                else:
+                    is_daily = any(term in error_message.lower() for term in ("daily", "day limit", "quota exceeded for day"))
+                    safe_wait = max(wait_seconds, 3600.0 if is_daily else 2.0)
+
                 cd_until = (now + timedelta(seconds=safe_wait)).isoformat()
 
                 # If quota is shared across organization or project, put entire scope into cooldown
-                if (quota_scope_cooldown or quota_scope is not None or is_daily) and q_scope:
+                if (quota_scope_cooldown or quota_scope is not None or (is_daily and prov != "groq")) and q_scope:
                     c.execute(
                         """
                         UPDATE provider_credentials

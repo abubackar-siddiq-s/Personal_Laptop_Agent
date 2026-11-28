@@ -261,7 +261,7 @@ class AgentEngine:
             active_model = req_model if req_model not in ("auto", "none", "") else (
                 "deepseek-chat" if active_provider == "deepseek" else (
                     "gemini-2.5-flash" if active_provider == "gemini" else (
-                        "openai/gpt-oss-20b" if active_provider == "groq" else "openrouter/auto"
+                        "openai/gpt-oss-120b" if active_provider == "groq" else "openrouter/auto"
                     )
                 )
             )
@@ -384,7 +384,7 @@ class AgentEngine:
                     if fb_provider == "gemini":
                         fb_model = settings.fallback_model or "gemini-2.5-flash"
                     elif fb_provider == "groq":
-                        fb_model = "openai/gpt-oss-20b"
+                        fb_model = "openai/gpt-oss-120b"
                     else:
                         fb_model = "openrouter/auto"
 

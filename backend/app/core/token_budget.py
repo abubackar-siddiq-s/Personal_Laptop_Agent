@@ -19,7 +19,7 @@ PROVIDER_LIMITS: dict[str, dict[str, int]] = {
     },
     "openrouter": {
         "max_context_tokens": 10000,
-        "max_output_tokens": 1500,
+        "max_output_tokens": 250,
         "max_tool_chars": 8000,
         "max_history_turns": 6,
     },
