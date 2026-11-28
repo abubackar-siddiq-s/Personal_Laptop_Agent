@@ -408,7 +408,14 @@ export default function App() {
     return (localStorage.getItem('laptop_agent_voice_lang') as 'en' | 'ta') || 'en';
   });
   const [isListening, setIsListening] = useState<boolean>(false);
+  const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
+  const [sttFeedback, setSttFeedback] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const transcriptRef = useRef<string>('');
+  const isStoppingRef = useRef<boolean>(false);
+  const streamRef = useRef<MediaStream | null>(null);
   const [playingMessageIdx, setPlayingMessageIdx] = useState<number | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
@@ -761,83 +768,200 @@ export default function App() {
     localStorage.setItem('laptop_agent_tts_speed', s);
   }
 
-  // Voice Command Speech-to-Text Recognition
+  // Helper to convert audio blob to base64
+  function blobToBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = reader.result as string;
+        resolve(res.includes(',') ? res.split(',')[1] : res);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  // Dual-Engine Speech-to-Text Recognition (Web Speech API + Server-Side Groq Whisper)
   function toggleVoiceRecording() {
-    if (isListening) {
+    if (isListening || isTranscribing) {
       stopListening();
     } else {
       startListening();
     }
   }
 
-  function startListening() {
-    const Win = window as any;
-    const SpeechRec = Win.SpeechRecognition || Win.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      alert("Speech recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge.");
+  async function startListening() {
+    isStoppingRef.current = false;
+    transcriptRef.current = '';
+    audioChunksRef.current = [];
+    setSttFeedback(null);
+
+    // 1. Request microphone access for high-fidelity audio buffer
+    let mediaStream: MediaStream | null = null;
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = mediaStream;
+
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : (MediaRecorder.isTypeSupported('audio/ogg') ? 'audio/ogg' : ''));
+
+        const recorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+        audioChunksRef.current = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) {
+            audioChunksRef.current.push(e.data);
+          }
+        };
+        recorder.start(200);
+        mediaRecorderRef.current = recorder;
+      }
+    } catch (micErr: any) {
+      console.warn("Microphone access check:", micErr);
+      setSttFeedback("Microphone access denied or unavailable.");
+      setTimeout(() => setSttFeedback(null), 4000);
       return;
     }
 
-    try {
-      if (recognitionRef.current) {
-        try { recognitionRef.current.abort(); } catch (_) {}
-      }
+    setIsListening(true);
 
-      const rec = new SpeechRec();
-      rec.lang = voiceLanguage === 'ta' ? 'ta-IN' : 'en-GB';
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
+    // 2. Start browser Web Speech API for real-time live interim preview (if supported)
+    const Win = window as any;
+    const SpeechRec = Win.SpeechRecognition || Win.webkitSpeechRecognition;
+    if (SpeechRec) {
+      try {
+        if (recognitionRef.current) {
+          try { recognitionRef.current.abort(); } catch (_) {}
+        }
 
-      let capturedText = '';
+        const rec = new SpeechRec();
+        rec.lang = voiceLanguage === 'ta' ? 'ta-IN' : 'en-IN';
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
 
-      rec.onstart = () => {
-        setIsListening(true);
-      };
-
-      rec.onresult = (event: any) => {
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
-          if (event.results[i].isFinal) {
-            capturedText += event.results[i][0].transcript;
-          } else {
-            interim += event.results[i][0].transcript;
+        rec.onresult = (event: any) => {
+          let interim = '';
+          let final = '';
+          for (let i = 0; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+              final += event.results[i][0].transcript + ' ';
+            } else {
+              interim += event.results[i][0].transcript;
+            }
           }
-        }
-        const full = (capturedText + ' ' + interim).trim();
-        if (full) {
-          setInputText(full);
-        }
-      };
+          const full = (final + interim).trim();
+          if (full) {
+            setInputText(full);
+            transcriptRef.current = full;
+          }
+        };
 
-      rec.onerror = (event: any) => {
-        console.warn("Speech recognition error:", event.error);
-        setIsListening(false);
-      };
+        rec.onerror = (event: any) => {
+          console.warn("Web Speech API notice:", event.error);
+          // Don't abort on network/no-speech; MediaRecorder is streaming for Groq Whisper
+        };
 
-      rec.onend = () => {
-        setIsListening(false);
-        const finalCmd = capturedText.trim();
-        if (finalCmd) {
-          handleSend(finalCmd);
-        }
-      };
+        rec.onend = () => {
+          // Restart if ended unexpectedly while still listening
+          if (!isStoppingRef.current && isListening) {
+            try { rec.start(); } catch (_) {}
+          }
+        };
 
-      recognitionRef.current = rec;
-      rec.start();
-    } catch (err) {
-      console.warn("Speech recognition start failed:", err);
-      setIsListening(false);
+        recognitionRef.current = rec;
+        rec.start();
+      } catch (speechErr) {
+        console.warn("Web Speech API start error; continuing with Groq Whisper audio recording:", speechErr);
+      }
     }
   }
 
-  function stopListening() {
+  async function stopListening() {
+    isStoppingRef.current = true;
+    setIsListening(false);
+
+    // Stop Web Speech API
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch (_) {}
     }
-    setIsListening(false);
+
+    // Stop MediaRecorder and evaluate transcription
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = async () => {
+        // Stop audio tracks
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+        }
+
+        const webTranscript = transcriptRef.current.trim();
+        // If Web Speech API captured text successfully, send it immediately!
+        if (webTranscript) {
+          handleSend(webTranscript);
+          transcriptRef.current = '';
+          return;
+        }
+
+        // Otherwise, send recorded audio blob to Groq Whisper fallback
+        const chunks = audioChunksRef.current;
+        if (chunks.length > 0) {
+          const mime = recorder.mimeType || 'audio/webm';
+          const audioBlob = new Blob(chunks, { type: mime });
+          if (audioBlob.size > 1500) {
+            try {
+              setIsTranscribing(true);
+              setSttFeedback(voiceLanguage === 'ta' ? "Groq Whisper-ல் மொழிபெயர்க்கிறது…" : "Transcribing with Groq Whisper…");
+              const base64Audio = await blobToBase64(audioBlob);
+              const res = await req('/stt', {
+                method: 'POST',
+                body: JSON.stringify({
+                  audio_base64: base64Audio,
+                  mime_type: mime,
+                  language: voiceLanguage,
+                }),
+              });
+              const text = (res.text || '').trim();
+              if (text && text !== '.') {
+                setInputText(text);
+                handleSend(text);
+                setSttFeedback(null);
+              } else {
+                setSttFeedback("No speech recognized. Please speak closer to microphone.");
+                setTimeout(() => setSttFeedback(null), 4000);
+              }
+            } catch (err: any) {
+              console.error("Groq Whisper transcription failed:", err);
+              setSttFeedback(`STT error: ${err.message || 'Transcription failed'}`);
+              setTimeout(() => setSttFeedback(null), 4000);
+            } finally {
+              setIsTranscribing(false);
+            }
+          } else {
+            setSttFeedback("Audio too short. Please speak clearly.");
+            setTimeout(() => setSttFeedback(null), 3000);
+          }
+        }
+      };
+
+      try {
+        recorder.stop();
+      } catch (_) {}
+    } else {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      const text = transcriptRef.current.trim();
+      if (text) {
+        handleSend(text);
+        transcriptRef.current = '';
+      }
+    }
   }
 
   // Launch Desktop Browser
@@ -957,6 +1081,9 @@ export default function App() {
 
   // Handle Send Message (text input or voice command)
   async function handleSend(commandOverride?: string) {
+    if (isListening) {
+      stopListening();
+    }
     const text = (typeof commandOverride === 'string' ? commandOverride : inputText).trim();
     if (!text || isGenerating) return;
 
@@ -1616,6 +1743,32 @@ export default function App() {
 
             {/* Bottom Fixed Composer */}
             <div className="chat-composer-container">
+              {/* STT Dual-Engine Status Indicator */}
+              {(isListening || isTranscribing || sttFeedback) && (
+                <div className={`stt-status-pill ${isTranscribing ? 'transcribing' : (sttFeedback ? 'feedback' : 'listening')}`}>
+                  {isTranscribing ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin text-blue-400" />
+                      <span>{sttFeedback || (voiceLanguage === 'ta' ? 'Groq Whisper-ல் மொழிபெயர்க்கிறது…' : 'Transcribing voice with Groq Whisper…')}</span>
+                    </>
+                  ) : sttFeedback ? (
+                    <>
+                      <AlertTriangle size={13} className="text-amber-400" />
+                      <span>{sttFeedback}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="stt-pulse-dot" />
+                      <span>
+                        {voiceLanguage === 'ta'
+                          ? 'கேட்கிறது (தமிழ்)… Click mic to send / stop'
+                          : 'Listening (English)… Click mic to send / stop'}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="composer-box">
                 <textarea
                   ref={textareaRef}
@@ -1632,15 +1785,24 @@ export default function App() {
                 />
                 <button
                   type="button"
-                  className={`btn-mic ${isListening ? 'listening' : ''}`}
+                  className={`btn-mic ${isListening ? 'listening' : ''} ${isTranscribing ? 'transcribing' : ''}`}
                   onClick={toggleVoiceRecording}
+                  disabled={isTranscribing}
                   title={
-                    isListening
+                    isTranscribing
+                      ? "Transcribing with Groq Whisper…"
+                      : isListening
                       ? "Listening active… Click to send / stop"
                       : `Voice Command in ${voiceLanguage === 'ta' ? 'Tamil' : 'J.A.R.V.I.S. (English)'}`
                   }
                 >
-                  {isListening ? <Mic size={17} className="animate-pulse" /> : <Mic size={17} />}
+                  {isTranscribing ? (
+                    <Loader2 size={17} className="animate-spin text-blue-400" />
+                  ) : isListening ? (
+                    <Mic size={17} className="animate-pulse" />
+                  ) : (
+                    <Mic size={17} />
+                  )}
                 </button>
                 <button
                   className="btn-send"

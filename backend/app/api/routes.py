@@ -2326,6 +2326,89 @@ def assistant_context_query(req: ContextQueryReq):
         raise HTTPException(500, str(e))
 
 
+@r.post("/stt")
+async def speech_to_text_endpoint(request: Request):
+    """
+    High-fidelity Speech-to-Text transcription powered by Groq Whisper (whisper-large-v3-turbo).
+    Accepts either JSON payload with audio_base64 or multipart/form-data audio file.
+    Supports English ('en') and Tamil ('ta').
+    """
+    import base64
+    import httpx
+    from app.core.credential_manager import CredentialManager
+
+    content_type = request.headers.get("content-type", "").lower()
+    audio_bytes = b""
+    filename = "audio.webm"
+    target_lang = None
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        target_lang = form.get("language")
+        file_obj = form.get("file")
+        if file_obj and hasattr(file_obj, "read"):
+            audio_bytes = await file_obj.read()
+            filename = getattr(file_obj, "filename", "audio.webm") or "audio.webm"
+        elif file_obj and isinstance(file_obj, bytes):
+            audio_bytes = file_obj
+    else:
+        try:
+            body = await request.json()
+            target_lang = body.get("language")
+            b64_data = body.get("audio_base64") or body.get("audio") or ""
+            if "," in b64_data:
+                b64_data = b64_data.split(",", 1)[1]
+            if b64_data:
+                audio_bytes = base64.b64decode(b64_data)
+            mime = body.get("mime_type", "audio/webm")
+            ext = "webm" if "webm" in mime else ("wav" if "wav" in mime else ("ogg" if "ogg" in mime else "mp3"))
+            filename = f"audio.{ext}"
+        except Exception as e:
+            logger.warning("Failed to parse STT JSON payload: %s", e)
+
+    if not audio_bytes or len(audio_bytes) < 64:
+        raise HTTPException(400, "Audio data is empty or too short for transcription.")
+
+    # Retrieve active Groq credential
+    cred = CredentialManager.get_eligible_credential("groq")
+    groq_key = cred[1] if cred else settings.groq_api_key
+
+    if not groq_key:
+        raise HTTPException(503, "Groq Whisper STT is unavailable: No valid GROQ_API_KEY configured.")
+
+    url = "https://api.groq.com/openai/v1/audio/transcriptions"
+    headers = {"Authorization": f"Bearer {groq_key}"}
+    files = {"file": (filename, audio_bytes, "application/octet-stream")}
+    data = {
+        "model": "whisper-large-v3-turbo",
+        "response_format": "json",
+    }
+    if target_lang in ("ta", "ta-IN", "ta-LK", "tamil"):
+        data["language"] = "ta"
+    elif target_lang in ("en", "en-US", "en-GB", "en-IN", "english"):
+        data["language"] = "en"
+
+    try:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            resp = await client.post(url, headers=headers, files=files, data=data)
+            if resp.status_code == 200:
+                result = resp.json()
+                text = (result.get("text") or "").strip()
+                # Record success for credential health
+                if cred and cred[0]:
+                    CredentialManager.record_success(cred[0], model="whisper-large-v3-turbo")
+                return {"text": text, "provider": "groq", "model": "whisper-large-v3-turbo"}
+            else:
+                logger.warning("Groq Whisper error %d: %s", resp.status_code, resp.text)
+                raise HTTPException(resp.status_code, f"Groq Whisper STT failed: {resp.text}")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Groq Whisper STT request timed out.")
+    except Exception as e:
+        logger.error("STT transcription error: %s", e)
+        raise HTTPException(500, f"STT transcription failed: {str(e)}")
+
+
+
 
 
 

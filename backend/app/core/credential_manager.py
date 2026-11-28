@@ -1013,8 +1013,8 @@ class CredentialManager:
                     secs = float(m_wait.group(2) or 0)
                     safe_wait = max(wait_seconds, mins * 60.0 + secs + 2.0)
                 elif prov == "groq":
-                    # Groq rolling token windows recover continuously; cap wait to max 60s
-                    safe_wait = max(wait_seconds, 30.0)
+                    # Groq rolling token windows recover continuously; cap wait to max 90s
+                    safe_wait = min(max(wait_seconds, 30.0), 90.0)
                 else:
                     is_daily = any(term in error_message.lower() for term in ("daily", "day limit", "quota exceeded for day"))
                     safe_wait = max(wait_seconds, 3600.0 if is_daily else 2.0)
